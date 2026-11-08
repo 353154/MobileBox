@@ -947,8 +947,8 @@ fun MobileVideoPlayer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        // 横屏沉浸式下没有状态栏 insets，顶栏原本贴着物理边缘，
-                        // 右上角的标签被切成一条蓝块。横屏统一往内收一段安全距离。
+                        .displayCutoutPadding()
+                        // 横屏沉浸式下加入 displayCutoutPadding 避让挖孔，顶栏内容不会压到物理边缘或摄像头
                         .padding(
                             horizontal = if (isLandscape) 32.dp else 16.dp,
                             vertical = if (isLandscape) 12.dp else 8.dp
@@ -1101,13 +1101,12 @@ fun MobileVideoPlayer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        // 横屏沉浸式下没有导航栏 insets，底栏原本直接压在屏幕物理边缘：
-                        // 时间戳被切掉下半截、右下角全屏按钮只剩一个角。
-                        // 固定安全区 + navigationBarsPadding 双保险，把整条底栏抬上来。
+                        // 横屏沉浸式下加入 displayCutoutPadding + navigationBarsPadding 双保险，把整条底栏抬上来并避开挖孔。
                         .navigationBarsPadding()
+                        .displayCutoutPadding()
                         .padding(
                             horizontal = if (isLandscape) 32.dp else 16.dp,
-                            vertical = if (isLandscape) 24.dp else 8.dp
+                            vertical = if (isLandscape) 20.dp else 8.dp
                         )
                 ) {
                     if (!isLive) {
@@ -1152,7 +1151,7 @@ fun MobileVideoPlayer(
                             }
                         }
                     } else {
-                        // 直播专属精简底栏：实时信号指示与全屏切换
+                        // 直播专属底栏：横屏专有优化布局（状态指示 + 节目单选台入口 + 全屏切换）
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1166,23 +1165,55 @@ fun MobileVideoPlayer(
                                 ) {}
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "实时直播信号 · 广播源",
+                                    text = if (isLandscape) "正在直播 · $title" else "实时直播信号 · 广播源",
                                     color = Color.White.copy(alpha = 0.9f),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
 
-                            IconButton(
-                                onClick = { toggleFullScreen() },
-                                modifier = Modifier.size(36.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (isLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                    contentDescription = if (isLandscape) "退出全屏" else "全屏横屏",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                if (isLandscape && channelGroups.isNotEmpty()) {
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.15f),
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.clickable { isChannelDrawerOpen = true }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Menu,
+                                                contentDescription = "选台",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "节目单",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = { toggleFullScreen() },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                        contentDescription = if (isLandscape) "退出全屏" else "全屏横屏",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1197,7 +1228,7 @@ fun MobileVideoPlayer(
             exit = slideOutHorizontally { -it } + fadeOut(),
             modifier = Modifier
                 .fillMaxHeight()
-                .width(320.dp)
+                .width(360.dp)
                 .align(Alignment.CenterStart)
         ) {
             Surface(
@@ -1206,6 +1237,7 @@ fun MobileVideoPlayer(
                 shadowElevation = 16.dp,
                 modifier = Modifier
                     .fillMaxSize()
+                    .displayCutoutPadding()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -1216,7 +1248,7 @@ fun MobileVideoPlayer(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(vertical = 12.dp)
+                        .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
                 ) {
                     // 抽屉标题栏
                     Row(

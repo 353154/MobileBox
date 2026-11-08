@@ -37,11 +37,14 @@ import androidx.compose.ui.unit.sp
 import com.damon.mobilebox.data.watch.FavoriteItem
 import com.damon.mobilebox.data.watch.WatchRecord
 import com.damon.mobilebox.data.watch.WatchStore
+import com.damon.mobilebox.ui.components.NavGlyph
+import com.damon.mobilebox.ui.components.NavGlyphIcon
 import java.util.Calendar
 
 // ==========================================
 // 1. 数据层：全部由 WatchStore 的真实播放历史推导，默认值一律为 0
 // ==========================================
+@androidx.compose.runtime.Immutable
 data class ViewingStats(
     // 「全部观看」卡片用：不限时间窗，按电影 / 剧集 / 直播三类分别累计
     val totalMillis: Long = 0L,
@@ -185,7 +188,8 @@ private fun buildViewingStats(history: List<WatchRecord>): ViewingStats {
 @Composable
 fun ProfileScreen(
     stats: ViewingStats? = null,
-    onOpenList: (WatchListType) -> Unit = {}
+    onOpenList: (WatchListType) -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     // 收藏与历史都来自 WatchStore 的共享 StateFlow：详情页点完「追剧」回到本页即刻可见，
     // 重启后也在。stats 保留为可空覆盖入口，正常业务不传，一律由真实历史推导。
@@ -195,8 +199,31 @@ fun ProfileScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp) // 顶部微距，底部留出悬浮导航栏安全区
+        contentPadding = PaddingValues(top = 6.dp, bottom = 100.dp) // 顶部微距，底部留出悬浮导航栏安全区
     ) {
+        // 顶部右上角设置齿轮入口（设置已从底部导航栏收入「我的」页面右上角）
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 14.dp, bottom = 4.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    NavGlyphIcon(
+                        type = NavGlyph.Settings,
+                        filled = false,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        glyphSize = 21.dp,
+                        strokeWidth = 1.9.dp
+                    )
+                }
+            }
+        }
+
         // 核心：横向滑动的统计卡片区域 (三页结构：最近7天 / 本周观看 / 今天)
         item { StatsPagerSection(effectiveStats) }
 
@@ -749,8 +776,7 @@ fun WatchlistSection(
     onOpenList: (WatchListType) -> Unit = {}
 ) {
     val unwatched = remember(favorites, history) {
-        val watchedIds = history.filterNot { it.isLive }.map { it.videoId }.toSet()
-        favorites.count { it.videoId !in watchedIds }
+        favorites.count { fav -> !WatchStore.isFavoriteWatched(fav, history) }
     }
     val primary = if (favorites.isEmpty()) "还没有追剧的影片" else "${favorites.size} 部影片"
     val secondary = when {
@@ -791,7 +817,7 @@ fun WatchingSection(
             }
         } else ""
         val episodes = history
-            .filter { !it.isLive && it.videoId == rec.videoId }
+            .filter { !it.isLive && WatchStore.isSameWork(it.videoId, it.title, rec.videoId, rec.title) }
             .distinctBy { it.episodeId }
             .size
             .let { if (it > 1) "共 $it 集" else "" }

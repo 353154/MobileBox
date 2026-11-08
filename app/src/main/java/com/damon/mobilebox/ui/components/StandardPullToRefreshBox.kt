@@ -4,9 +4,11 @@ import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -22,11 +24,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
@@ -46,12 +51,14 @@ fun StandardPullToRefreshBox(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    indicatorTopPadding: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val density = LocalDensity.current
     val thresholdPx = remember(density) { with(density) { 96.dp.toPx() } }
     val maxPullPx = remember(density) { with(density) { 180.dp.toPx() } }
     val indicatorOffsetPx = remember(density) { with(density) { 56.dp.toPx() } }
+    val indicatorTopPaddingPx = remember(density, indicatorTopPadding) { with(density) { indicatorTopPadding.toPx() } }
 
     val offset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -146,28 +153,37 @@ fun StandardPullToRefreshBox(
             content()
         }
 
-        // 指示器层：固定在顶部，只随进度做轻微位移与缩放，不跟内容一起平移。
+        // 指示器层：固定在顶部（支持避让状态栏 indicatorTopPadding），只随进度做轻微位移与缩放。
         // 仅在存在真实手势位移时出现；程序化刷新（isRefreshing 但 offset == 0）不渲染。
         val progress = (offset.value / thresholdPx).coerceIn(0f, 1f)
         if (offset.value > 1f) {
+            val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+            val containerBg = if (isLight) Color(0xF2FFFFFF) else Color(0xDD202022)
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .graphicsLayer {
-                        translationY = offset.value * 0.32f
-                        alpha = if (isRefreshing) 1f else progress.coerceAtLeast(0.3f)
-                        val scale = 0.78f + 0.22f * progress.coerceAtLeast(if (isRefreshing) 1f else 0f)
+                        translationY = indicatorTopPaddingPx + offset.value * 0.28f
+                        alpha = if (isRefreshing) 1f else progress.coerceAtLeast(0.35f)
+                        val scale = 0.82f + 0.18f * progress.coerceAtLeast(if (isRefreshing) 1f else 0f)
                         scaleX = scale
                         scaleY = scale
                     },
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 3.dp
+                color = containerBg,
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                shadowElevation = 4.dp
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Box(
+                    modifier = Modifier.padding(6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.5.dp
+                    )
+                }
             }
         }
     }

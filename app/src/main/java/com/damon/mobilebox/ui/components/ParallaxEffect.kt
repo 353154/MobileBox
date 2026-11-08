@@ -5,12 +5,24 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * 视差旋转角度实体
@@ -45,7 +57,7 @@ private object ParallaxRuntime {
     var outRoll = 0f
     var outPitch = 0f
     var initialized = false
-    var enabled = true
+    var enabled = false
     // 重新注册后首帧直接锚定当前姿态，不从旧值收敛
     var needsReanchor = false
     var justReanchored = false
@@ -59,7 +71,57 @@ private object ParallaxRuntime {
 val LocalParallaxAngles = compositionLocalOf<State<ParallaxAngles>> {
     mutableStateOf(ParallaxAngles())
 }
-val LocalParallaxEnabled = compositionLocalOf { true }
+val LocalParallaxEnabled = compositionLocalOf { false }
+
+/**
+ * 为任意海报卡片容器附加硬件传感器 3D 视差倾斜与动态流光反射。
+ *
+ * 所有角度读取均发生在 `graphicsLayer` 与 `drawWithContent` 的绘制阶段，
+ * 传感器 20ms/帧更新时零重组。当 3D 视差开关关闭时完全静止且零额外绘制开销。
+ */
+fun Modifier.posterParallax3D(cornerRadius: Dp = 12.dp): Modifier = composed {
+    val isParallaxEnabled = LocalParallaxEnabled.current
+    val parallaxState = LocalParallaxAngles.current
+    val density = LocalDensity.current.density
+    this
+        .graphicsLayer {
+            if (isParallaxEnabled) {
+                val p = parallaxState.value
+                rotationY = p.roll * 14f
+                rotationX = -p.pitch * 14f
+                cameraDistance = 14f * density
+                translationX = p.roll * 5f * density
+                translationY = -p.pitch * 5f * density
+                scaleX = 1.04f
+                scaleY = 1.04f
+            } else {
+                rotationX = 0f
+                rotationY = 0f
+                translationX = 0f
+                translationY = 0f
+                scaleX = 1f
+                scaleY = 1f
+            }
+        }
+        .clip(RoundedCornerShape(cornerRadius))
+        .drawWithContent {
+            drawContent()
+            if (!isParallaxEnabled) return@drawWithContent
+            val p = parallaxState.value
+            val highlightX = size.width * (0.5f - p.roll * 0.6f)
+            val highlightY = size.height * (0.5f - p.pitch * 0.6f)
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.32f),
+                        Color.Transparent
+                    ),
+                    center = Offset(highlightX, highlightY),
+                    radius = size.width * 0.95f
+                )
+            )
+        }
+}
 
 /**
  * 监听加速度传感器，输出相对「用户当前握持姿态」的倾斜比率。

@@ -26,24 +26,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
+import com.damon.mobilebox.ui.components.LocalParallaxAngles
+import com.damon.mobilebox.ui.components.LocalParallaxEnabled
+import com.damon.mobilebox.ui.components.rememberParallaxAngles
+
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 enum class ThemePreference(val value: Int, val title: String) {
     SYSTEM(0, "跟随系统"), LIGHT(1, "浅色模式"), DARK(2, "深色模式")
 }
 
-// 主题色模式枚举
+// 主题色模式枚举（已移除默认极客蓝，默认跟随系统配色）
 enum class ThemeColorMode(val value: Int, val title: String) {
-    DEFAULT(0, "默认极客蓝"),
-    DYNAMIC(1, "跟随系统壁纸 (Android 12+)"),
+    DYNAMIC(1, "跟随系统配色"),
     CUSTOM(2, "自定义颜色")
 }
 
 data class AppThemeState(
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
-    val colorMode: ThemeColorMode = ThemeColorMode.DEFAULT,
+    val colorMode: ThemeColorMode = ThemeColorMode.DYNAMIC,
     val customColorInt: Int = 0xFF2F81F7.toInt(), // 默认自定义起始颜色 (高饱和度亮蓝)
-    val parallaxEnabled: Boolean = true // 陀螺仪 3D 视差海报开关
+    val parallaxEnabled: Boolean = false // 陀螺仪 3D 视差海报开关（默认关闭，需用户主动打开）
 )
 
 class ThemeManager(private val context: Context) {
@@ -51,7 +54,7 @@ class ThemeManager(private val context: Context) {
         private val THEME_KEY = intPreferencesKey("theme_preference")
         private val COLOR_MODE_KEY = intPreferencesKey("color_mode")
         private val CUSTOM_COLOR_KEY = intPreferencesKey("custom_color")
-        private val PARALLAX_KEY = booleanPreferencesKey("parallax_enabled")
+        private val PARALLAX_KEY = booleanPreferencesKey("parallax_enabled_v2")
     }
 
     // DataStore 是冷流：每个订阅点都会各自重新读一次，并先以 initial 默认值渲染一帧。
@@ -61,9 +64,9 @@ class ThemeManager(private val context: Context) {
     val appThemeStateFlow: StateFlow<AppThemeState> = context.dataStore.data.map { pref ->
         AppThemeState(
             themePreference = ThemePreference.entries.find { it.value == (pref[THEME_KEY] ?: 0) } ?: ThemePreference.SYSTEM,
-            colorMode = ThemeColorMode.entries.find { it.value == (pref[COLOR_MODE_KEY] ?: 0) } ?: ThemeColorMode.DEFAULT,
+            colorMode = ThemeColorMode.entries.find { it.value == (pref[COLOR_MODE_KEY] ?: 1) } ?: ThemeColorMode.DYNAMIC,
             customColorInt = pref[CUSTOM_COLOR_KEY] ?: 0xFF2F81F7.toInt(),
-            parallaxEnabled = pref[PARALLAX_KEY] ?: true
+            parallaxEnabled = pref[PARALLAX_KEY] ?: false
         )
     }.stateIn(scope, SharingStarted.Eagerly, AppThemeState())
 
@@ -136,7 +139,6 @@ fun TvBoxTheme(
             if (useDarkTheme) DarkColors.copy(primary = userPrimaryColor) 
             else LightColors.copy(primary = userPrimaryColor)
         }
-        ThemeColorMode.DEFAULT -> if (useDarkTheme) DarkColors else LightColors
     }
 
     val view = LocalView.current
@@ -150,5 +152,12 @@ fun TvBoxTheme(
         }
     }
 
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    val parallaxAngles = rememberParallaxAngles(enabled = themeState.parallaxEnabled)
+
+    CompositionLocalProvider(
+        LocalParallaxAngles provides parallaxAngles,
+        LocalParallaxEnabled provides themeState.parallaxEnabled
+    ) {
+        MaterialTheme(colorScheme = colorScheme, content = content)
+    }
 }

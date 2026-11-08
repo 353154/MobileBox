@@ -43,7 +43,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             // 用 debug 密钥签名：产物可直接安装到别人的手机上做测试分发。
             // 正式上架前必须换成自己的 keystore（见 HANDOVER 第九章）。
             signingConfig = signingConfigs.getByName("debug")

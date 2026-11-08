@@ -1,13 +1,17 @@
 package com.damon.mobilebox.data.watch
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.damon.mobilebox.data.tmdb.TmdbMatcher
+import com.damon.mobilebox.ui.player.VideoDetailData
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,6 +36,7 @@ import kotlinx.coroutines.launch
 private val Context.watchDataStore by preferencesDataStore(name = "watch_prefs")
 
 /** 一条追剧收藏。只存展示所需的最小字段，详情仍从订阅源现取，避免数据过期。 */
+@Immutable
 data class FavoriteItem(
     val videoId: String = "",
     val title: String = "",
@@ -48,11 +53,14 @@ data class FavoriteItem(
  * watchedMs 是累计观看的墙上时间（含暂停 / 后台，上界近似值，仅供统计卡片）；
  * positionMs / durationMs 才是「看到了哪里」，由播放器进度回调在会话结束时回写。
  */
+@Immutable
 data class WatchRecord(
     val id: String = "",
     val videoId: String = "",
     val title: String = "",
     val posterUrl: String = "",
+    /** 16:9 横版剧照或背景图（观看历史卡片优先展示 16:9 横版截图）。 */
+    val backdropUrl: String = "",
     val episodeId: Int = 0,
     val episodeName: String = "",
     val sourceName: String = "",
@@ -70,13 +78,19 @@ data class WatchRecord(
 object WatchStore {
     private val KEY_FAVORITES = stringPreferencesKey("favorites_json")
     private val KEY_HISTORY = stringPreferencesKey("history_json")
+    private val KEY_DETAIL_CACHE = stringPreferencesKey("detail_cache_json")
     private const val HISTORY_LIMIT = 50
     private const val FAVORITE_LIMIT = 200
+    private const val DETAIL_CACHE_LIMIT = 40
 
     private val gson = Gson()
     private val favoriteType = object : TypeToken<List<FavoriteItem>>() {}.type
     private val historyType = object : TypeToken<List<WatchRecord>>() {}.type
+    private val detailCacheType = object : TypeToken<List<VideoDetailData>>() {}.type
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 内存中的可播详情缓存（按 id、aliasId、归一化片名索引），保证从历史/追剧点击时 0ms 秒开。 */
+    private val detailMemoryCache = ConcurrentHashMap<String, VideoDetailData>()
 
     @Volatile
     private var initialized = false
@@ -98,9 +112,125 @@ object WatchStore {
             ds.data.collect { prefs ->
                 _favorites.value = decodeFavorites(prefs[KEY_FAVORITES])
                 _history.value = decodeHistory(prefs[KEY_HISTORY])
+                decodeDetailCache(prefs[KEY_DETAIL_CACHE]).forEach { detail ->
+                    putDetailInMemory(detail)
+                }
             }
         }
     }
+
+    private fun putDetailInMemory(detail: VideoDetailData, vararg aliasIds: String) {
+        if (detail.routes.isEmpty()) return
+        val idKey = detail.id.trim()
+        if (idKey.isNotEmpty()) {
+            detailMemoryCache["id:$idKey"] = detail
+        }
+        aliasIds.forEach { alias ->
+            val clean = alias.trim()
+            if (clean.isNotEmpty()) {
+                detailMemoryCache["id:$clean"] = detail
+            }
+        }
+        val normTitle = TmdbMatcher.normalize(detail.title)
+        if (normTitle.isNotEmpty()) {
+            detailMemoryCache["title:$normTitle"] = detail
+        }
+        val rawTitle = detail.title.trim()
+        if (rawTitle.isNotEmpty()) {
+            detailMemoryCache["raw:$rawTitle"] = detail
+        }
+    }
+
+    private fun decodeDetailCache(json: String?): List<VideoDetailData> =
+        if (json.isNullOrBlank()) emptyList()
+        else try {
+            @Suppress("UNCHECKED_CAST")
+            (gson.fromJson<List<VideoDetailData>>(json, detailCacheType) as? List<VideoDetailData>)
+                .orEmpty()
+                .filter { it.routes.isNotEmpty() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+    /**
+     * 缓存影片的可播放详情（含线路 routes）：
+     * 详情页拿到真实线路、开播或点追剧时调用，使「观看历史 / 追剧清单 / 在看剧集」点开时直接秒开，
+     * 无需重新走全网搜索等待 8 秒，也不会因为源站接口波动而报「未找到该影片的可用播放源」。
+     */
+    fun cacheDetail(detail: VideoDetailData, vararg aliasIds: String) {
+        if (detail.routes.isEmpty()) return
+        putDetailInMemory(detail, *aliasIds)
+        val ds = store ?: return
+        scope.launch {
+            ds.edit { prefs ->
+                val list = decodeDetailCache(prefs[KEY_DETAIL_CACHE]).toMutableList()
+                list.removeAll { existing ->
+                    isSameWork(existing.id, existing.title, detail.id, detail.title)
+                }
+                list.add(0, detail)
+                prefs[KEY_DETAIL_CACHE] = gson.toJson(list.take(DETAIL_CACHE_LIMIT))
+            }
+        }
+    }
+
+    /** 按 videoId 或片名从缓存中取出可播详情。 */
+    fun getCachedDetail(videoId: String, title: String): VideoDetailData? {
+        val cleanId = videoId.trim()
+        if (cleanId.isNotEmpty()) {
+            detailMemoryCache["id:$cleanId"]?.takeIf { it.routes.isNotEmpty() }?.let { return it }
+        }
+        val rawTitle = title.trim()
+        if (rawTitle.isNotEmpty()) {
+            detailMemoryCache["raw:$rawTitle"]?.takeIf { it.routes.isNotEmpty() }?.let { return it }
+        }
+        val normTitle = TmdbMatcher.normalize(title)
+        if (normTitle.isNotEmpty()) {
+            detailMemoryCache["title:$normTitle"]?.takeIf { it.routes.isNotEmpty() }?.let { return it }
+            val noYear = TmdbMatcher.stripTrailingYear(normTitle)
+            if (noYear != normTitle) {
+                detailMemoryCache["title:$noYear"]?.takeIf { it.routes.isNotEmpty() }?.let { return it }
+            }
+        }
+        // 模糊/同作品比对兜底：防止由于采集源带年份或画质后缀导致哈希键不命中
+        detailMemoryCache.values.firstOrNull { cached ->
+            cached.routes.isNotEmpty() && isSameWork(cached.id, cached.title, cleanId, rawTitle)
+        }?.let { return it }
+
+        return null
+    }
+
+    /**
+     * 判断两条记录是否属于同一部影视作品：
+     * 从 TMDB 首页/搜索进入时路由 id 为 `tmdb:movie:xxx`，而源站搜到线路后 `finalData.id` 是采集站 `vod_id`。
+     * 因此除比对 `videoId` 外，还需比对归一化片名（`TmdbMatcher.normalize`），保证「追剧清单」与「观看历史」状态一致。
+     */
+    fun isSameWork(idA: String, titleA: String, idB: String, titleB: String): Boolean {
+        val a = idA.trim()
+        val b = idB.trim()
+        if (a.isNotEmpty() && a == b) return true
+        val tA = titleA.trim()
+        val tB = titleB.trim()
+        if (tA.isNotEmpty() && tA == tB) return true
+        val normA = TmdbMatcher.normalize(tA)
+        val normB = TmdbMatcher.normalize(tB)
+        if (normA.isNotEmpty() && normA == normB) return true
+        val noYearA = TmdbMatcher.stripTrailingYear(normA)
+        val noYearB = TmdbMatcher.stripTrailingYear(normB)
+        if (noYearA.isNotEmpty() && noYearA == noYearB) return true
+        if (noYearA.isNotEmpty() && noYearB.isNotEmpty()) {
+            if (noYearA.startsWith(noYearB) || noYearB.startsWith(noYearA)) {
+                val diff = kotlin.math.abs(noYearA.length - noYearB.length)
+                if (diff <= 6) return true
+            }
+        }
+        return false
+    }
+
+    /** 判断追剧清单中的某部影片是否已有观看历史（不含直播）。 */
+    fun isFavoriteWatched(favorite: FavoriteItem, history: List<WatchRecord>): Boolean =
+        history.any { record ->
+            !record.isLive && isSameWork(favorite.videoId, favorite.title, record.videoId, record.title)
+        }
 
     private fun decodeFavorites(json: String?): List<FavoriteItem> =
         if (json.isNullOrBlank()) emptyList()
@@ -140,13 +270,16 @@ object WatchStore {
             .take(HISTORY_LIMIT)
 
     /** 点「追剧」：已收藏就移除，否则置顶加入。写操作串行化，不必额外加锁。 */
-    fun toggleFavorite(item: FavoriteItem) {
-        if (item.videoId.isBlank()) return
+    fun toggleFavorite(item: FavoriteItem, aliasId: String = "") {
+        if (item.videoId.isBlank() && item.title.isBlank()) return
         val ds = store ?: return
         scope.launch {
             ds.edit { prefs ->
                 val list = decodeFavorites(prefs[KEY_FAVORITES]).toMutableList()
-                val index = list.indexOfFirst { it.videoId == item.videoId }
+                val index = list.indexOfFirst { existing ->
+                    isSameWork(existing.videoId, existing.title, item.videoId, item.title) ||
+                        (aliasId.isNotBlank() && existing.videoId.trim() == aliasId.trim())
+                }
                 if (index >= 0) {
                     list.removeAt(index)
                 } else {
@@ -171,7 +304,8 @@ object WatchStore {
         episodeName: String,
         sourceName: String,
         isSeries: Boolean,
-        isLive: Boolean = false
+        isLive: Boolean = false,
+        backdropUrl: String = ""
     ): String {
         val now = System.currentTimeMillis()
         val id = "${videoId}_${episodeId}"
@@ -187,6 +321,7 @@ object WatchStore {
                     videoId = videoId,
                     title = title,
                     posterUrl = posterUrl,
+                    backdropUrl = backdropUrl.ifBlank { existing?.backdropUrl.orEmpty() },
                     episodeId = episodeId,
                     episodeName = episodeName,
                     sourceName = sourceName,
@@ -266,10 +401,12 @@ object WatchStore {
         editHistory { list -> list.clear() }
     }
 
-    /** 追剧清单：同一个 videoId 从收藏表移除。 */
-    fun removeFavorite(videoId: String) {
-        if (videoId.isBlank()) return
-        editFavorites { list -> list.removeAll { item -> item.videoId == videoId } }
+    /** 追剧清单：同一个 videoId 或同片名从收藏表移除。 */
+    fun removeFavorite(videoId: String, title: String = "") {
+        if (videoId.isBlank() && title.isBlank()) return
+        editFavorites { list ->
+            list.removeAll { item -> isSameWork(item.videoId, item.title, videoId, title) }
+        }
     }
 
     /** 追剧清单：全清。 */
@@ -278,9 +415,13 @@ object WatchStore {
     }
 
     /** 在看剧集：删掉这一部片的所有点播历史（收藏不动）。 */
-    fun removeWatching(videoId: String) {
-        if (videoId.isBlank()) return
-        editHistory { list -> list.removeAll { record -> !record.isLive && record.videoId == videoId } }
+    fun removeWatching(videoId: String, title: String = "") {
+        if (videoId.isBlank() && title.isBlank()) return
+        editHistory { list ->
+            list.removeAll { record ->
+                !record.isLive && isSameWork(record.videoId, record.title, videoId, title)
+            }
+        }
     }
 
     /** 在看剧集：清空所有点播历史，直播记录保留。 */

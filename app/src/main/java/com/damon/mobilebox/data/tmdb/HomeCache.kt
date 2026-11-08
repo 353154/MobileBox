@@ -39,10 +39,17 @@ object HomeCache {
     data class Snapshot(
         var version: Int = 0,
         var savedAt: Long = 0L,
+        var languageKey: String? = null,
         var trending: List<TmdbMeta> = emptyList(),
         var hot: List<TmdbMeta> = emptyList(),
         var airing: List<TmdbMeta> = emptyList(),
-        var top: List<TmdbMeta> = emptyList()
+        var top: List<TmdbMeta> = emptyList(),
+        var topTv: List<TmdbMeta>? = emptyList(),
+        var weeklyTrend: List<TmdbMeta>? = emptyList(),
+        var variety: List<TmdbMeta>? = emptyList(),
+        var hotTv: List<TmdbMeta>? = emptyList(),
+        var popularMovie: List<TmdbMeta>? = emptyList(),
+        var popularPeople: List<TmdbPerson>? = emptyList()
     )
 
     private val gson = Gson()
@@ -56,14 +63,47 @@ object HomeCache {
     private var writeScheduled = false
 
     fun init(context: Context) {
-        synchronized(lock) {
+        val target = synchronized(lock) {
             if (file != null) return
-            file = File(context.applicationContext.filesDir, FILE_NAME)
+            File(context.applicationContext.filesDir, FILE_NAME).also { file = it }
+        }
+        // 在 Application.onCreate 阶段立即用 IO 线程预读首页快照：
+        // 等 MainActivity 首帧组合 TmdbHomeContent 时内存快照已就绪，首帧直出内容，不再先闪一帧骨架屏再整页重组。
+        scope.launch {
+            loadFromDisk(target)
         }
     }
 
-    /** 内存里那份，不读盘。 */
-    fun peek(): Snapshot? = snapshot
+    private fun loadFromDisk(target: File): Snapshot? {
+        synchronized(lock) {
+            if (loaded) return snapshot
+        }
+        val parsed = runCatching {
+            if (target.exists()) gson.fromJson(target.readText(), Snapshot::class.java) else null
+        }.getOrNull()
+        val safe = runCatching {
+            parsed?.takeIf {
+                it.version == VERSION &&
+                    (it.trending.isNotEmpty() || it.hot.isNotEmpty() || it.top.isNotEmpty())
+            }
+        }.getOrNull()
+        synchronized(lock) {
+            if (!loaded) {
+                loaded = true
+                snapshot = safe
+            }
+            return snapshot
+        }
+    }
+
+    /** 内存里那份；若 Application 异步预读尚未完成则快速对齐一次，保证首页首帧即可拿到缓存。 */
+    fun peek(): Snapshot? {
+        synchronized(lock) {
+            if (loaded) return snapshot
+        }
+        val target = file ?: return null
+        return loadFromDisk(target)
+    }
 
     /**
      * 进程内第一次调用才真的读盘，之后走内存。
@@ -74,22 +114,9 @@ object HomeCache {
     suspend fun load(): Snapshot? {
         synchronized(lock) { if (loaded) return snapshot }
         val target = file ?: return null
-        val parsed = withContext(Dispatchers.IO) {
-            runCatching {
-                if (target.exists()) gson.fromJson(target.readText(), Snapshot::class.java) else null
-            }.getOrNull()
+        return withContext(Dispatchers.IO) {
+            loadFromDisk(target)
         }
-        val safe = runCatching {
-            parsed?.takeIf {
-                it.version == VERSION &&
-                    (it.trending.isNotEmpty() || it.hot.isNotEmpty() || it.top.isNotEmpty())
-            }
-        }.getOrNull()
-        synchronized(lock) {
-            loaded = true
-            snapshot = safe
-        }
-        return safe
     }
 
     /** 保存一份新快照。空内容直接忽略，避免把好快照冲掉。 */
@@ -97,17 +124,31 @@ object HomeCache {
         trending: List<TmdbMeta>,
         hot: List<TmdbMeta>,
         airing: List<TmdbMeta>,
-        top: List<TmdbMeta>
+        top: List<TmdbMeta>,
+        topTv: List<TmdbMeta> = emptyList(),
+        weeklyTrend: List<TmdbMeta> = emptyList(),
+        variety: List<TmdbMeta> = emptyList(),
+        hotTv: List<TmdbMeta> = emptyList(),
+        popularMovie: List<TmdbMeta> = emptyList(),
+        popularPeople: List<TmdbPerson> = emptyList(),
+        languageKey: String = ""
     ) {
         if (trending.isEmpty() && hot.isEmpty() && airing.isEmpty() && top.isEmpty()) return
         synchronized(lock) {
             snapshot = Snapshot(
                 version = VERSION,
                 savedAt = System.currentTimeMillis(),
+                languageKey = languageKey,
                 trending = trending,
                 hot = hot,
                 airing = airing,
-                top = top
+                top = top,
+                topTv = topTv,
+                weeklyTrend = weeklyTrend,
+                variety = variety,
+                hotTv = hotTv,
+                popularMovie = popularMovie,
+                popularPeople = popularPeople
             )
             loaded = true
             if (writeScheduled) return
@@ -124,6 +165,17 @@ object HomeCache {
             val text = runCatching { gson.toJson(current) }.getOrNull() ?: return@launch
             val ok = runCatching { target.writeText(text) }.isSuccess
             if (!ok) android.util.Log.w("MB-TMDB", "首页快照写入失败")
+        }
+    }
+
+    /** 清空内存与磁盘上的首页快照缓存（在用户清除 TMDB Key 时调用） */
+    fun clear() {
+        synchronized(lock) {
+            snapshot = null
+            loaded = true
+        }
+        scope.launch {
+            runCatching { file?.delete() }
         }
     }
 }

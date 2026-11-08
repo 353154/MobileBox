@@ -2,6 +2,7 @@ package com.damon.mobilebox.ui.detail
 
 import android.app.Activity
 import android.content.res.Configuration
+import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -12,6 +13,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,8 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -99,10 +105,39 @@ private val BTextSecondary = Color(0xFF5A616B)
 private val BTextPrimaryDark = Color(0xFFEDF1F7)
 private val BTextSecondaryDark = Color(0xFFA9B2C0)
 /** B 层动态字色：首屏压在深色海报上为白，随整屏变白平滑过渡到近黑 */
+@Immutable
 data class BTextColors(val primary: Color, val secondary: Color)
-// 用 compositionLocalOf 而不是 staticCompositionLocalOf：滚动时字色每帧都在变，
-// static 版本会让整段 content lambda 全量重组，非 static 只重组真正读取它的节点。
+// 用 compositionLocalOf 而不是 staticCompositionLocalOf：字色阈值切换时只重组真正读取它的节点。
 val LocalBTextColors = compositionLocalOf { BTextColors(BTextPrimary, BTextSecondary) }
+
+/**
+ * 法则 1（状态读取延迟化）：将高频滚动进度驱动的文字颜色插值延迟到 Draw 阶段执行。
+ * 通过离屏混合层 + [BlendMode.SrcIn] 染色，滚动时仅重绘文字图层，彻底跳过 Composition 与 Layout 阶段。
+ */
+private fun Modifier.drawPhaseTextTint(colorProvider: () -> Color): Modifier =
+    this
+        .graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+        }
+        .drawWithContent {
+            drawContent()
+            drawRect(color = colorProvider(), blendMode = BlendMode.SrcIn)
+        }
+
+/**
+ * 法则 3（高性能高斯模糊替代 RenderEffect API）：
+ * 使用 [graphicsLayer] 内部的 `renderEffect = BlurEffect(...)` 实现硬件加速高斯模糊；
+ * 当 radius <= 0 时置为 null 以彻底跳过离屏模糊渲染层。
+ */
+fun Modifier.hardwareBlurLayer(radiusPx: () -> Float): Modifier =
+    this.graphicsLayer {
+        val r = radiusPx()
+        renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && r > 0f) {
+            BlurEffect(r, r, TileMode.Clamp)
+        } else {
+            null
+        }
+    }
 
 /**
  * 原地播放的一次观看会话。
@@ -110,6 +145,7 @@ val LocalBTextColors = compositionLocalOf { BTextColors(BTextPrimary, BTextSecon
  * DisposableEffect.onDispose 里读写，不需要触发重组；在 onDispose 里写 State
  * 还可能踩到「disposal 期间写状态」。与 GestureSession 同一套路。
  */
+@Stable
 private class PlaySession {
     var recordId: String? = null
     var startRealtime: Long = 0L
@@ -185,7 +221,7 @@ fun MovieDetailScreen(
                 if (profile != null) {
                     onPersonClick(profile.personId, profile.name.ifBlank { person.name })
                 } else {
-                    Toast.makeText(context, "TMDB 暂无该演职人员的作品资料", Toast.LENGTH_SHORT).show()
+                    onShowToast("TMDB 暂无该演职人员的作品资料")
                 }
             } finally {
                 pendingPerson = null
@@ -293,11 +329,16 @@ fun MovieDetailScreen(
                     if (none { it.contains(tag) || tag.contains(it) }) add(tag)
                 }
             }.take(6),
-            posterUrl = finalData.posterUrl.takeIf { it.isNotBlank() } ?: meta.posterUrl
+            posterUrl = meta.posterUrl.takeIf { it.isNotBlank() } ?: finalData.posterUrl
         )
     }
-    val effectivePosterUrl = remember(posterUrl, enriched.posterUrl) {
-        if (posterUrl.isNotEmpty()) posterUrl else enriched.posterUrl
+    val effectivePosterUrl = remember(posterUrl, enriched.posterUrl, tmdbMeta?.posterUrl) {
+        val tmdbPoster = tmdbMeta?.posterUrl?.takeIf { it.isNotBlank() }
+        when {
+            tmdbPoster != null -> tmdbPoster
+            enriched.posterUrl.isNotEmpty() -> enriched.posterUrl
+            else -> posterUrl
+        }
     }
 
     // 剧照只在真的刮到时才出现。没有数据就整块隐藏 ——
@@ -313,6 +354,21 @@ fun MovieDetailScreen(
     val descriptionText = enriched.description.trim()
     var showFullDescription by remember { mutableStateOf(false) }
     val loadablePosterUrl = effectivePosterUrl.toLoadableImageUrl()
+    // 初始源站海报（从搜索页/分类页进入时首帧即存在）与异步刮削到的 TMDB 高清海报拆开：
+    // 底层保持初始海报不动，上层在 TMDB 海报真正解码完成后做 420ms 柔和交叉淡入，消除突兀跳变。
+    val basePosterUrl = remember(posterUrl, videoData?.posterUrl) {
+        posterUrl.ifEmpty { videoData?.posterUrl.orEmpty() }.toLoadableImageUrl()
+    }
+    val tmdbOverlayUrl = remember(tmdbMeta?.posterUrl, basePosterUrl) {
+        val candidate = tmdbMeta?.posterUrl?.takeIf { it.isNotBlank() }?.toLoadableImageUrl().orEmpty()
+        if (candidate.isNotBlank() && candidate != basePosterUrl) candidate else ""
+    }
+    var tmdbOverlayReady by remember(tmdbOverlayUrl) { mutableStateOf(false) }
+    val tmdbOverlayAlpha by animateFloatAsState(
+        targetValue = if (tmdbOverlayUrl.isNotBlank() && tmdbOverlayReady) 1f else 0f,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "tmdbPosterCrossfade"
+    )
     LaunchedEffect(loadablePosterUrl) {
         android.util.Log.d("MB-DETAIL", "poster=$loadablePosterUrl")
     }
@@ -347,6 +403,9 @@ fun MovieDetailScreen(
 
     LaunchedEffect(finalData) {
         mergedData = finalData
+        if (finalData.routes.isNotEmpty()) {
+            WatchStore.cacheDetail(finalData, movieId)
+        }
         if (finalData.routes.isEmpty() || finalData.title.isBlank()) return@LaunchedEffect
         val extras = TvBoxRepository.searchCrossSiteRoutes(
             keyword = finalData.title,
@@ -364,7 +423,9 @@ fun MovieDetailScreen(
             }
         }
         if (extraRoutes.isNotEmpty()) {
-            mergedData = finalData.copy(routes = finalData.routes + extraRoutes)
+            val combined = finalData.copy(routes = finalData.routes + extraRoutes)
+            mergedData = combined
+            WatchStore.cacheDetail(combined, movieId)
             android.util.Log.d("MB-XSITE", "跨站聚合：+${extraRoutes.size} 条线路 / ${extras.size} 个站点")
         }
     }
@@ -422,11 +483,24 @@ fun MovieDetailScreen(
     // 注意：这两个函数必须声明在 selectedEpisodeId 之后 —— Kotlin 局部函数不允许前向引用
     // 后面声明的局部变量，放前面编译直接报 unresolved reference。
 
-    // 整屏白遮罩进度：同一份进度同时驱动白遮罩、B 层字色与状态栏图标，
-    // 保证三者永远同拍，不会出现「背景已经白了、字还是白的」这类错位。
-    val veilProgress by remember(heroHeightPx) {
+    // 法则 2（派生状态隔离 Use derivedStateOf）：
+    // 将基于 scrollState.value 的滚动进度与阈值计算全部包裹在 remember { derivedStateOf { ... } } 中。
+    // 同时遵循法则 1：不在 Composition 阶段读取连续浮点值，仅在 graphicsLayer / drawBehind / drawWithContent
+    // 的 Draw 阶段读取 veilProgressState.value 与 heroScaleProgressState.value，彻底消除滚动期间的整页重组。
+    val veilProgressState = remember(heroHeightPx) {
         derivedStateOf {
             (scrollState.value / (heroHeightPx * 0.65f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        }
+    }
+    val heroScaleProgressState = remember(heroHeightPx) {
+        derivedStateOf {
+            (scrollState.value / heroHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        }
+    }
+    // 派生布尔阈值：仅在跨越 22% 高度时翻转一次，供下方静态区块切换终态字色，整个滚动过程最多触发 1 次更新
+    val isVeilDominant by remember(heroHeightPx) {
+        derivedStateOf {
+            scrollState.value > (heroHeightPx * 0.22f).roundToInt()
         }
     }
 
@@ -460,13 +534,9 @@ fun MovieDetailScreen(
     // 进度只在 graphicsLayer 的绘制阶段读取（传 lambda 而不是值），滚动/动画都不会触发重组。
     val entrance = remember { Animatable(0f) }
 
-    // 绘制层的硬兜底：入场动画只是「视觉编排」，不能让内容的最终可读性依赖协程是否跑完。
-    // 历史故障：动画时钟被并发打断 / 子协程随父协程一起被取消时，entrance.value 会停在中间值，
-    // 后半段组（order 大）算出的 alpha 极低 —— 深色字叠在白遮罩上看着像「字变白了」，
-    // alpha 到 0 的组则像「内容显示到一半就没了」。scrollState.value 在 graphicsLayer 的
-    // 绘制阶段读取，不触发重组；只要用户真的滚过，一律落定到终值，与动画状态彻底解耦。
-    val entranceClock: () -> Float = {
-        if (scrollState.value > 0) EntranceTotalMs else entrance.value
+    // 绘制层的硬兜底：remember 固定 lambda 引用，避免重组时因新建函数实例触发下游 modifier 更新
+    val entranceClock: () -> Float = remember(scrollState, entrance) {
+        { if (scrollState.value > 0) EntranceTotalMs else entrance.value }
     }
 
     LaunchedEffect(Unit) {
@@ -480,58 +550,33 @@ fun MovieDetailScreen(
             )
         )
     }
-    // 滚动打断必须独立成 effect：以前它是主动画 LaunchedEffect 内的 launch 子协程，
-    // 主协程 animateTo 结束 / 被取消时会连带把子协程取消，打断反而没生效。
-    // 判据仍是位移量而不是 isScrollInProgress（页面刚组合时后者会瞬间为 true）。
+    // 滚动打断必须独立成 effect
     LaunchedEffect(Unit) {
         snapshotFlow { scrollState.value }.first { it > 0 }
         entrance.snapTo(EntranceTotalMs)
     }
-    // ---- 屏外内容延迟组合（首帧削峰）----
-    // 详情页首帧一次性组合全部 8 组内容（4 个 LazyRow、十余个 Chip、按钮与图标），
-    // 叠加共享元素转场 Overlay 的首次创建，单个组合/测量帧远超一个 vsync：
-    // 实测冷启首次进详情页最慢一帧 150ms，转场中间帧根本没画出来，直接跳到终点。
-    // 首帧只保留首屏可见的前 3 组；后 5 组（演职人员/分类/预告片/剧照·相关作品/已删操作行空槽）
-    // 在入场动画全程都位于屏幕之外，等入场跑完再组合 —— 停顿落在画面静止的一帧上。
-    // 注意：不要把这些组再拆成"每帧一组"去摊 —— 每加一组整帧就涨到 30~50ms，
-    // 转场会从"一帧跳到终点"退化成 30fps 的多次跳跃（实测更差）。
+    // ---- 屏外内容预组合（消除首次下滑第一帧同步组合尖峰）----
+    // 共享元素转场时长为 280ms，在 300ms 转场动画刚落定的静止帧立即完成屏外 4 个区块的预组合，
+    // 避免用户随后开始手指滑动的第一帧才触发 4 个 LazyRow 同步组合测量而引起卡顿。
     var offscreenReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        // 入场跑完后再多等一拍：此时画面已经静止，组合停顿肉眼看不到
-        snapshotFlow { entrance.value }.first { it >= EntranceTotalMs - 0.5f }
         delay(300)
-        offscreenReady = true
-    }
-    // 用户一上手滚动就立即补齐，保证任何时刻都不会缺内容
-    LaunchedEffect(Unit) {
-        snapshotFlow { scrollState.value }.first { it > 0 }
-        offscreenReady = true
-    }
-    // 绝对时间兜底：入场动画若因后台冻结 / 被并发取消而没跑到终值，
-    // 屏外 5 组也不能永久停在「未组合」。等满整段编排 + 一拍后无条件补齐。
-    LaunchedEffect(Unit) {
-        delay(EntranceStartDelayMs.toLong() + EntranceTotalMs.toLong() + 400L)
         offscreenReady = true
     }
 
     // 状态栏图标：深色海报上用浅色图标，背景转白后切成深色图标。
-    // 海报顶部本身就偏亮时，起手就直接用深色图标，否则白图标在浅色海报上看不见。
-    // 采样结果是外部值，必须作为 remember 的 key，否则 derivedStateOf 的 lambda
-    // 会一直捕获首次组合时的旧值（analyzed=false），浅色海报永远不触发。
+    // 使用 derivedStateOf 隔离布尔结果，仅在跨越 50% 遮罩阈值时翻转一次。
     val view = LocalView.current
     val insetsController = (view.context as? Activity)?.window
         ?.let { WindowCompat.getInsetsController(it, view) }
     val useDarkStatusIcons by remember(posterTone, lightVeil, playTarget) {
         derivedStateOf {
-            // 播放态整页被压到 #0A0E17 暗场，必须用浅色图标，
-            // 否则深色图标压在暗底上完全看不见（与 B 层字色同理）
             if (playTarget != null) {
                 false
             } else if (lightVeil) {
-                posterTone.prefersDarkSystemBar || veilProgress > 0.5f
+                posterTone.prefersDarkSystemBar || veilProgressState.value > 0.5f
             } else {
-                // 深色主题：遮罩越滚越暗，滚上去后必须换回浅色图标
-                posterTone.prefersDarkSystemBar && veilProgress < 0.5f
+                posterTone.prefersDarkSystemBar && veilProgressState.value < 0.5f
             }
         }
     }
@@ -551,19 +596,14 @@ fun MovieDetailScreen(
         ?: mergedData.routes.firstOrNull()
         ?: EmptyRoute
 
-    // 02:40 定案（用户截图反馈）：TMDB 刮削到「每集」分集资料时，第01集/第02集…胶囊
-    // 与下面的剧照 + 简介卡片功能重复，隐藏胶囊，选集完全交给可点击的卡片。
-    // 判定口径与 EpisodeCards 内部取数一致（先按集号取、再按列表顺序兜底），并且用 all：
-    // 只要有一集没匹配上资料就必须保留胶囊，否则那几集会彻底失去选集入口。
-    // 另外要求至少有一条资料带简介或剧照，避免 TMDB 只回了空壳记录就把胶囊撤掉。
-    val showEpisodeCards = episodeInfos.isNotEmpty()
-    val hideEpisodeChips = remember(episodeInfos, currentRoute) {
-        episodeInfos.isNotEmpty() && currentRoute.episodes.isNotEmpty() &&
-            currentRoute.episodes.withIndex().all { (index, ep) ->
-                episodeInfos.containsKey(ep.episodeId) || episodeInfos.containsKey(index + 1)
-            } &&
+    // 当刮削到 TMDB 分集资料（含剧照或简介）时，展示每集剧照卡片，并隐藏上方重复的胶囊选集条。
+    // 若采集源集数超出 TMDB 单季集数（如跨年常青综艺《你好，星期六》），超出部分在 EpisodeCards 内
+    // 自动使用该剧剧照/海报 + 采集源期数名生成同款分集卡片，不再出现「胶囊 + 卡片」双轨并存。
+    val showEpisodeCards = remember(episodeInfos) {
+        episodeInfos.isNotEmpty() &&
             episodeInfos.values.any { it.overview.isNotBlank() || it.stillUrl.isNotBlank() }
     }
+    val hideEpisodeChips = showEpisodeCards
 
     // 刻意不以 selectedRouteIndex 作 remember key：自动换源是在组合之外的回调里写这个状态，
     // 带 key 的话下一次重组会重建 State、把刚写进去的「同一集」覆盖回第一集。
@@ -581,20 +621,25 @@ fun MovieDetailScreen(
     }
     // 追剧改为真持久化：退出页面、切 Tab、重启都保留，两个播放页共用同一份收藏表。
     val favorites by WatchStore.favorites.collectAsState()
-    // 用 finalData.id 而不是 movieId：TMDB 入口的 movieId 是 "tmdb:..."，
-    // 找到源之后真正的收藏 key 是源站 id，否则这一页永远显示未收藏。
-    val isFavorite = favorites.any { it.videoId == finalData.id }
+    // 同时比对 finalData.id、movieId 与归一化片名，防止 TMDB 入口异步搜到源后 id 变化导致收藏状态闪烁或与历史记录脱节。
+    val isFavorite = favorites.any { fav ->
+        WatchStore.isSameWork(fav.videoId, fav.title, finalData.id, finalData.title) ||
+            (movieId.isNotBlank() && fav.videoId.trim() == movieId.trim())
+    }
 
     // 「追剧」已从底部工具条上移：浏览态与「立即播放」并排，播放态在「选集」标题右侧，
     // 两处共用这一份点击逻辑与提示文案。
     val toggleFavorite = {
+        if (mergedData.routes.isNotEmpty()) {
+            WatchStore.cacheDetail(mergedData, movieId, finalData.id)
+        }
         WatchStore.toggleFavorite(
-            FavoriteItem(
-                // 与 isFavorite 同一口径：找到源之后用源站 id，追剧清单才能正常回跳详情页。
-                videoId = finalData.id,
+            item = FavoriteItem(
+                videoId = finalData.id.ifBlank { movieId },
                 title = finalData.title,
                 posterUrl = effectivePosterUrl
-            )
+            ),
+            aliasId = movieId
         )
         // 这里读的是点击前的状态：true 表示本次操作是取消。
         onShowToast(if (isFavorite) "已取消追剧" else "已加入追剧清单")
@@ -857,7 +902,7 @@ fun MovieDetailScreen(
                             )
                             .clip(RoundedCornerShape(0.dp))
                             .graphicsLayer {
-                                val p = (scrollState.value / heroHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                val p = heroScaleProgressState.value
                                 val scale = 1f + p * 0.06f
                                 scaleX = scale
                                 scaleY = scale
@@ -884,14 +929,23 @@ fun MovieDetailScreen(
                                 // 同一会话内 onRenderedFirstFrame 可能多次触发，用 recordId 幂等。
                                 onFirstFrameRendered = {
                                     if (playSession.recordId == null) {
+                                        if (mergedData.routes.isNotEmpty()) {
+                                            WatchStore.cacheDetail(mergedData, movieId, finalData.id)
+                                        }
+                                        val epStill = episodeInfos[ep.episodeId]?.stillUrl.orEmpty()
+                                        val landscapeBackdrop = epStill.ifBlank {
+                                            tmdbMeta?.backdropUrl?.ifBlank { null }
+                                                ?: tmdbMeta?.stills?.firstOrNull().orEmpty()
+                                        }
                                         val id = WatchStore.recordPlayback(
-                                            videoId = movieId,
+                                            videoId = finalData.id.ifBlank { movieId },
                                             title = finalData.title,
                                             posterUrl = effectivePosterUrl,
                                             episodeId = ep.episodeId,
                                             episodeName = ep.name,
                                             sourceName = routeLabel(selectedRouteIndex),
-                                            isSeries = mergedData.routes.any { it.episodes.size > 1 }
+                                            isSeries = mergedData.routes.any { it.episodes.size > 1 },
+                                            backdropUrl = landscapeBackdrop
                                         )
                                         playSession.recordId = id
                                         playSession.startRealtime = SystemClock.elapsedRealtime()
@@ -915,7 +969,10 @@ fun MovieDetailScreen(
                         }
 
                         AsyncImage(
-                            model = rememberRetryableImageRequest(context, loadablePosterUrl),
+                            model = rememberRetryableImageRequest(
+                                context,
+                                basePosterUrl.ifBlank { loadablePosterUrl }
+                            ),
                             contentDescription = finalData.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -934,19 +991,35 @@ fun MovieDetailScreen(
                                     scaleY = s
                                 }
                         )
+                        if (tmdbOverlayUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = rememberRetryableImageRequest(context, tmdbOverlayUrl),
+                                contentDescription = finalData.title,
+                                contentScale = ContentScale.Crop,
+                                onSuccess = { tmdbOverlayReady = true },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val f = posterFade.value.coerceIn(0f, 1f)
+                                        val t = ((f - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                        val fadeOut = 1f - (t * t * (3f - 2f * t))
+                                        alpha = tmdbOverlayAlpha * fadeOut
+                                        val s = 1f + f * 0.04f
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                            )
+                        }
                     }
 
 
-                // 2. 整屏遮罩：参考视频 3.0s(深色) -> 4.2s(浅白) 是整屏均匀交叉淡入，
-                //    不是白色面板从下往上盖，也不是空间上的透明→白渐变。
-                //    全屏纯 surface 色矩形 alpha 随滚动 0->1 均匀增长：无面板边界、无渐变起始段、无灰带。
-                //    深色主题下 surface 近黑，视觉上就是「整屏压暗」。
+                // 2. 整屏遮罩：法则 1（Draw 阶段读取 veilProgressState.value）
+                //    全屏纯 surface 色矩形 alpha 随滚动 0->1 均匀增长，全程零重组、零重排。
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .drawBehind {
-                            val p = (scrollState.value /
-                                (heroHeightPx * 0.65f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            val p = veilProgressState.value
                             // 播放态把遮罩一起撤掉：否则浅色主题下视频下方仍是白底，割裂成两半
                             drawRect(screenSurface.copy(alpha = p * (1f - morph.value)))
                         }
@@ -956,9 +1029,7 @@ fun MovieDetailScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        // 画中画 / 横屏全屏：整窗缩小时只留画面。B 层绘制在 A 层之上，
-                        // 不透明的话会盖住小窗；横屏时它还会把片名、蓝色按钮等详情内容
-                        // 挤到屏幕边缘露出半截。这两种情况都直接隐藏。
+                        // 画中画 / 横屏全屏：整窗缩小时只留画面。
                         .graphicsLayer {
                             alpha = if (PipController.isInPip || (isLandscape && playTarget != null)) 0f else 1f
                         }
@@ -966,17 +1037,31 @@ fun MovieDetailScreen(
                         .padding(top = statusBarTop)
                         .verticalScroll(scrollState)
                 ) {
-                    // 字色：起点由海报亮度决定（浅色海报直接起手深色字），
-                    // 终点跟随主题——浅色主题过渡到近黑，深色主题过渡到浅色，滚上去都保持可读。
-                    // 但播放态例外：整页会被强制压到 #0A0E17 暗场，此时再按主题取近黑就是黑底黑字
-                    // （用户 14:45 实测截图「继续往上滑，下方的颜色变得不可读」）。
-                    // 所以播放态直接锁死浅色系、不参与滚动插值 —— 进入播放后字色恒定，不再漂移。
+                    // 法则 1 + 法则 2：
+                    // 1) 首屏压在海报上的片名与 HeroMetaRow 通过 drawPhaseTextTint 在 Draw 阶段逐帧插值颜色，
+                    //    滚动过程完全跳过 Composition 与 Layout；
+                    // 2) LocalBTextColors 仅绑定派生布尔阈值 isVeilDominant，整段滚动最多翻转 1 次，
+                    //    彻底消除此前每滚 1px 触发整页所有子组件重组的卡顿根源。
                     val playingNow = playTarget != null
-                    val heroTextColor = if (playingNow) BTextPrimaryDark
-                    else lerp(heroTextStart, veilPrimary, veilProgress)
-                    val heroSubTextColor = if (playingNow) BTextSecondaryDark
-                    else lerp(heroSubTextStart, veilSecondary, veilProgress)
-                    val bColors = BTextColors(heroTextColor, heroSubTextColor)
+                    val heroPrimaryColorProvider: () -> Color = remember(playingNow, heroTextStart, veilPrimary) {
+                        {
+                            if (playingNow) BTextPrimaryDark
+                            else lerp(heroTextStart, veilPrimary, veilProgressState.value)
+                        }
+                    }
+                    val heroSecondaryColorProvider: () -> Color = remember(playingNow, heroSubTextStart, veilSecondary) {
+                        {
+                            if (playingNow) BTextSecondaryDark
+                            else lerp(heroSubTextStart, veilSecondary, veilProgressState.value)
+                        }
+                    }
+                    val bColors = remember(playingNow, isVeilDominant, heroTextStart, heroSubTextStart, veilPrimary, veilSecondary) {
+                        when {
+                            playingNow -> BTextColors(BTextPrimaryDark, BTextSecondaryDark)
+                            isVeilDominant -> BTextColors(veilPrimary, veilSecondary)
+                            else -> BTextColors(heroTextStart, heroSubTextStart)
+                        }
+                    }
                     CompositionLocalProvider(LocalBTextColors provides bColors) {
 
                     // B 层首块：与 A 层等高的透明容器，片名/元信息底部对齐，随滚动上移
@@ -985,12 +1070,9 @@ fun MovieDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             // 与 A 层共用同一份 morph 进度：首块高度从 heroHeight 收到视频高度，
-                            // 下方的简介/播放资源/选集因此整体上移补位。两条高度必须同源，
-                            // 否则片名会与视频下沿错开半个状态栏（实测最容易出的错位就这一处）。
+                            // 下方的简介/播放资源/选集因此整体上移补位。
                             .layout { measurable, constraints ->
                                 val p = morph.value.coerceIn(0f, 1f)
-                                // layout 的 receiver 是 MeasureScope，本身实现了 Density，
-                                // 可以直接 toPx()
                                 val browserH = (heroHeight - statusBarTop).toPx().coerceAtLeast(0f)
                                 val h = browserH + (playingHeightPx - browserH) * p
                                 val ph = h.roundToInt().coerceAtLeast(0)
@@ -1013,18 +1095,20 @@ fun MovieDetailScreen(
                                 text = finalData.title,
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = heroTextColor,
+                                color = Color.White,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .drawPhaseTextTint(heroPrimaryColorProvider)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             HeroMetaRow(
                                 data = enriched,
                                 route = currentRoute,
-                                textColor = heroTextColor,
-                                subTextColor = heroSubTextColor
+                                primaryColorProvider = heroPrimaryColorProvider,
+                                secondaryColorProvider = heroSecondaryColorProvider
                             )
                         }
                     }
@@ -1043,19 +1127,20 @@ fun MovieDetailScreen(
                             if (playingNow) {
                                 // 单集（电影）也要有：只显示一个「正片」chip，不能让用户以为选集消失了
                                 if (currentRoute.episodes.isNotEmpty()) {
-                                    // 播放态没有「立即播放」那一行，追剧跟着选集标题走：
-                                    // 只占标题右侧，不新增行高，也不打乱「播放器 → 选集 → 播放源」的顺序。
-                                    SectionTitle("选集", trailing = {
-                                        FavoriteToggle(
-                                            contained = false,
-                                            isFavorite = isFavorite,
-                                            onClick = toggleFavorite
+                                    // 播放态：若未刮削到 TMDB 分集卡片，显示「选集」标题 + 右侧追剧按钮 + 胶囊条；
+                                    // 若已刮削到 TMDB 分集卡片，不显示「选集」标题文字与胶囊，直接展示分集剧照卡片（右上角内置追剧书签）。
+                                    if (!showEpisodeCards) {
+                                        SectionTitle(
+                                            text = "选集",
+                                            trailing = {
+                                                FavoriteToggle(
+                                                    contained = false,
+                                                    isFavorite = isFavorite,
+                                                    onClick = toggleFavorite
+                                                )
+                                            }
                                         )
-                                    })
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    // 02:40：每集都刮削到资料时胶囊与卡片重复，隐藏胶囊。
-                                    // 「选集」标题必须保留 —— 追剧按钮挂在标题右侧，不能一起删。
-                                    if (!hideEpisodeChips) {
+                                        Spacer(modifier = Modifier.height(12.dp))
                                         EpisodeChips(
                                             episodes = currentRoute.episodes,
                                             selectedId = selectedEpisodeId,
@@ -1064,14 +1149,15 @@ fun MovieDetailScreen(
                                                 onPlayEpisode(ep)
                                             }
                                         )
-                                    }
-                                    // 有 TMDB 分集资料才出现：每集剧照 + 简介横滑卡片。
-                                    // 胶囊隐藏时卡片直接接在标题后（沿用上面 12dp），不再叠 16dp。
-                                    if (showEpisodeCards) {
+                                    } else {
                                         EpisodeCards(
                                             episodes = currentRoute.episodes,
                                             infos = episodeInfos,
+                                            fallbackStillUrl = tmdbMeta?.backdropUrl?.takeIf { it.isNotBlank() }
+                                                ?: effectivePosterUrl,
                                             selectedId = selectedEpisodeId,
+                                            isFavorite = isFavorite,
+                                            onToggleFavorite = toggleFavorite,
                                             onClick = { ep ->
                                                 startPlayback(ep)
                                                 onPlayEpisode(ep)
@@ -1122,6 +1208,7 @@ fun MovieDetailScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .entranceMotion(entranceClock, order = 1),
+                                    textColorProvider = heroPrimaryColorProvider,
                                     onExpand = { showFullDescription = true }
                                 )
                                 Spacer(modifier = Modifier.height(28.dp))
@@ -1174,54 +1261,56 @@ fun MovieDetailScreen(
                                         }
                                     }
                                 } else {
-                                // 「追剧」紧贴「立即播放」：同一部片的两个主操作并排。
-                                // 底部那条「缓存 / 投屏 / 分享」工具行已整体删除，页面不再有第二组操作按钮。
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Button(
-                                        onClick = {
-                                            val firstEp = currentRoute.episodes.firstOrNull()
-                                            if (firstEp != null) {
-                                                startPlayback(firstEp)
-                                                onPlayEpisode(firstEp)
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(26.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            // 容器是固定的浅灰，与主题无关；文字必须固定用近黑，
-                                            // 不能跟着 B 层动态字色走（深色主题下会变成白字压浅灰）。
-                                            containerColor = Color(0xFFE4E7EE),
-                                            contentColor = BTextPrimary
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.PlayArrow,
-                                            contentDescription = null,
-                                            tint = BTextPrimary
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "立即播放 · ${
-                                                currentRoute.episodes.firstOrNull()?.let { formatEpisodeName(it.name) }
-                                                    ?: "第 1 集"
-                                            }",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = BTextPrimary
+                                // 当未刮削到 TMDB 分集卡片时，显示「立即播放 + 追剧」操作行；
+                                // 刮削到 TMDB 分集卡片（showEpisodeCards）时，隐藏「立即播放」按钮行，
+                                // 并将追剧收藏按钮移入分集卡片框内的右上角。
+                                if (!showEpisodeCards) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Button(
+                                            onClick = {
+                                                val firstEp = currentRoute.episodes.firstOrNull()
+                                                if (firstEp != null) {
+                                                    startPlayback(firstEp)
+                                                    onPlayEpisode(firstEp)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(26.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                // 容器是固定的浅灰，与主题无关；文字必须固定用近黑，
+                                                // 不能跟着 B 层动态字色走（深色主题下会变成白字压浅灰）。
+                                                containerColor = Color(0xFFE4E7EE),
+                                                contentColor = BTextPrimary
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.PlayArrow,
+                                                contentDescription = null,
+                                                tint = BTextPrimary
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "立即播放 · ${
+                                                    currentRoute.episodes.firstOrNull()?.let { formatEpisodeName(it.name) }
+                                                        ?: "第 1 集"
+                                                }",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = BTextPrimary
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        FavoriteToggle(
+                                            contained = true,
+                                            isFavorite = isFavorite,
+                                            onClick = toggleFavorite
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    FavoriteToggle(
-                                        contained = true,
-                                        isFavorite = isFavorite,
-                                        onClick = toggleFavorite
-                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
                                 }
-                                Spacer(modifier = Modifier.height(16.dp))
-                                // 02:40：有分集资料时胶囊与卡片重复，隐藏胶囊；
-                                // 卡片直接接在「立即播放」下方，沿用上面这 16dp。
+                                // 02:40：有分集资料时胶囊与卡片重复，隐藏胶囊
                                 if (!hideEpisodeChips) {
                                     EpisodeChips(
                                         episodes = currentRoute.episodes,
@@ -1232,12 +1321,16 @@ fun MovieDetailScreen(
                                         }
                                     )
                                 }
-                                // 有 TMDB 分集资料才出现：每集剧照 + 简介横滑卡片。
+                                // 有 TMDB 分集资料才出现：每集剧照 + 简介横滑卡片（右上角内置收藏按钮）。
                                 if (showEpisodeCards) {
                                     EpisodeCards(
                                         episodes = currentRoute.episodes,
                                         infos = episodeInfos,
+                                        fallbackStillUrl = tmdbMeta?.backdropUrl?.takeIf { it.isNotBlank() }
+                                            ?: effectivePosterUrl,
                                         selectedId = selectedEpisodeId,
+                                        isFavorite = isFavorite,
+                                        onToggleFavorite = toggleFavorite,
                                         onClick = { ep ->
                                             startPlayback(ep)
                                             onPlayEpisode(ep)
@@ -1394,13 +1487,13 @@ private fun avatarColor(name: String): Color {
     val idx = (name.hashCode() % size + size) % size
     return MorandiPalette[idx]
 }
-/** Hero 元信息：年份 / 分类 / 集数 / 评分，颜色随白遮罩进度由白变黑 */
+/** Hero 元信息：年份 / 分类 / 集数 / 评分，颜色在 Draw 阶段随白遮罩进度由白变黑（零重组） */
 @Composable
 private fun HeroMetaRow(
     data: VideoDetailData,
     route: VideoRoute,
-    textColor: Color,
-    subTextColor: Color
+    primaryColorProvider: () -> Color,
+    secondaryColorProvider: () -> Color
 ) {
     val cleanYear = remember(data.year) {
         val y = data.year.filter { it.isDigit() }.take(4).toIntOrNull()
@@ -1411,9 +1504,16 @@ private fun HeroMetaRow(
         val v = data.rating.trim()
         if ((v.toDoubleOrNull() ?: 0.0) > 0.0) v else null
     }
-    val subtitle = remember(data.subtitle, route.episodes) {
+    val subtitle = remember(data.subtitle, route.episodes.size) {
         if (data.subtitle.isNotBlank() && data.subtitle != "更新至最新") data.subtitle
         else if (route.episodes.size > 1) "共 ${route.episodes.size} 集" else "正片"
+    }
+    val metaItems = remember(cleanYear, data.category, subtitle) {
+        listOfNotNull(
+            cleanYear.takeIf { it.isNotEmpty() },
+            data.category.takeIf { it.isNotBlank() && it != "影视" },
+            subtitle
+        )
     }
 
     Row(
@@ -1421,18 +1521,36 @@ private fun HeroMetaRow(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        listOfNotNull(
-            cleanYear.takeIf { it.isNotEmpty() },
-            data.category.takeIf { it.isNotBlank() && it != "影视" },
-            subtitle
-        ).forEachIndexed { index, item ->
-            if (index > 0) Text("·", color = subTextColor, style = MaterialTheme.typography.bodySmall)
-            Text(item, color = textColor, style = MaterialTheme.typography.bodyMedium)
+        metaItems.forEachIndexed { index, item ->
+            if (index > 0) {
+                Text(
+                    text = "·",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.drawPhaseTextTint(secondaryColorProvider)
+                )
+            }
+            Text(
+                text = item,
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.drawPhaseTextTint(primaryColorProvider)
+            )
             Spacer(modifier = Modifier.width(8.dp))
         }
         if (rating != null) {
-            Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFF5A623), modifier = Modifier.size(14.dp))
-            Text(rating, color = textColor, style = MaterialTheme.typography.labelLarge)
+            Icon(
+                Icons.Default.Star,
+                contentDescription = null,
+                tint = Color(0xFFF5A623),
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = rating,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.drawPhaseTextTint(primaryColorProvider)
+            )
         }
     }
 }
@@ -1512,7 +1630,11 @@ private fun FavoriteToggle(contained: Boolean, isFavorite: Boolean, onClick: () 
 private fun StillsRow(stills: List<String>, onOpen: (Int) -> Unit) {
     val cardWidth = LocalConfiguration.current.screenWidthDp.dp * 0.78f
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        itemsIndexed(stills, key = { index, url -> "$index|$url" }) { index, url ->
+        itemsIndexed(
+            items = stills,
+            key = { index, url -> "$index|$url" },
+            contentType = { _, _ -> "still_card" }
+        ) { index, url ->
             // PosterImage 输出「骨架 + 真图」两个平级节点，必须放进 Box 叠放。
             Box(
                 modifier = Modifier
@@ -1545,7 +1667,11 @@ private fun RelatedWorksRow(items: List<TmdbRelatedWork>, onOpen: (TmdbRelatedWo
     val primary = LocalBTextColors.current.primary
     val secondary = LocalBTextColors.current.secondary
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(items, key = { "${it.mediaType}:${it.tmdbId}" }) { work ->
+        items(
+            items = items,
+            key = { "${it.mediaType}:${it.tmdbId}" },
+            contentType = { "related_work_card" }
+        ) { work ->
             Row(
                 modifier = Modifier
                     .width(248.dp)
@@ -1618,96 +1744,133 @@ private fun RelatedWorksRow(items: List<TmdbRelatedWork>, onOpen: (TmdbRelatedWo
 private fun EpisodeCards(
     episodes: List<VideoEpisode>,
     infos: Map<Int, TmdbEpisodeInfo>,
+    fallbackStillUrl: String = "",
     selectedId: Int,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
     onClick: (VideoEpisode) -> Unit
 ) {
     val primary = LocalBTextColors.current.primary
     val secondary = LocalBTextColors.current.secondary
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(episodes, key = { it.episodeId }) { ep ->
-            // 采集站集号可能与 TMDB 连续编号错位：先按集号取，再按列表顺序兜底。
-            val info = infos[ep.episodeId] ?: infos[episodes.indexOf(ep) + 1]
-            if (info != null) {
-                var expanded by remember(ep.episodeId) { mutableStateOf(false) }
-                var overflow by remember(ep.episodeId) { mutableStateOf(false) }
-                Column(
+        itemsIndexed(
+            items = episodes,
+            key = { _, ep -> ep.episodeId },
+            contentType = { _, _ -> "episode_card" }
+        ) { idx, ep ->
+            // 采集站集号可能与 TMDB 连续编号错位：先按集号取，再按列表顺序兜底；
+            // 若超出 TMDB 单季集数（如跨年综艺），用剧照/海报兜底生成分集卡片，保证所有期数都能在卡片行选集。
+            val info = remember(ep.episodeId, ep.name, idx, infos, fallbackStillUrl) {
+                infos[ep.episodeId]
+                    ?: infos[idx + 1]
+                    ?: TmdbEpisodeInfo(
+                        episodeId = ep.episodeId,
+                        name = formatEpisodeName(ep.name),
+                        stillUrl = fallbackStillUrl
+                    )
+            }
+            var expanded by remember(ep.episodeId) { mutableStateOf(false) }
+            var overflow by remember(ep.episodeId) { mutableStateOf(false) }
+            val still = info.stillUrl.ifBlank { fallbackStillUrl }
+            Column(
+                modifier = Modifier
+                    .width(236.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .then(
+                        if (ep.episodeId == selectedId) Modifier.border(
+                            width = 1.dp,
+                            color = primary.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) else Modifier
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onClick(ep) }
+                    )
+                    .padding(8.dp)
+            ) {
+                Box(
                     modifier = Modifier
-                        .width(236.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .then(
-                            if (ep.episodeId == selectedId) Modifier.border(
-                                width = 1.dp,
-                                color = primary.copy(alpha = 0.35f),
-                                shape = RoundedCornerShape(12.dp)
-                            ) else Modifier
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { onClick(ep) }
-                        )
-                        .padding(8.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(8.dp))
                 ) {
+                    PosterImage(
+                        url = still,
+                        title = info.name.ifBlank { ep.name },
+                        seed = "episode_${ep.episodeId}_$still",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    // 分集卡片框内右上角：收藏/追剧书签按钮
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(8.dp))
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onToggleFavorite
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        PosterImage(
-                            url = info.stillUrl,
-                            title = info.name,
-                            seed = "episode_${ep.episodeId}_${info.stillUrl}",
-                            modifier = Modifier.fillMaxSize()
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            contentDescription = if (isFavorite) "已追剧" else "追剧",
+                            tint = if (isFavorite) MaterialTheme.colorScheme.primary else Color.White,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.height(7.dp))
-                    if (info.airDate.isNotBlank()) {
-                        Text(
-                            text = info.airDate,
-                            fontSize = 11.sp,
-                            color = secondary,
-                            maxLines = 1
-                        )
-                    }
+                }
+                Spacer(modifier = Modifier.height(7.dp))
+                if (info.airDate.isNotBlank()) {
                     Text(
-                        text = buildString {
-                            append("第 ${ep.episodeId} 集")
-                            if (info.runtimeMinutes > 0) append(" · ${info.runtimeMinutes} 分钟")
-                        },
+                        text = info.airDate,
                         fontSize = 11.sp,
                         color = secondary,
                         maxLines = 1
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                }
+                Text(
+                    text = buildString {
+                        append("第 ${idx + 1} 集")
+                        if (info.runtimeMinutes > 0) append(" · ${info.runtimeMinutes} 分钟")
+                    },
+                    fontSize = 11.sp,
+                    color = secondary,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = info.name.ifBlank { formatEpisodeName(ep.name) },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (info.overview.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = info.name.ifBlank { formatEpisodeName(ep.name) },
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = info.overview,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = secondary,
+                        maxLines = if (expanded) 12 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { overflow = it.hasVisualOverflow },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                enabled = overflow || expanded,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { expanded = !expanded }
+                            )
                     )
-                    if (info.overview.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = info.overview,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            color = secondary,
-                            maxLines = if (expanded) 12 else 2,
-                            overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { overflow = it.hasVisualOverflow },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    enabled = overflow || expanded,
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { expanded = !expanded }
-                                )
-                        )
-                    }
                 }
             }
         }
@@ -1789,20 +1952,26 @@ private fun StillViewer(
 private fun DescriptionText(
     text: String,
     modifier: Modifier = Modifier,
+    textColorProvider: (() -> Color)? = null,
     onExpand: () -> Unit
 ) {
     var overflow by remember(text) { mutableStateOf(false) }
+    val fallbackColor = LocalBTextColors.current.primary
     Column(modifier = modifier) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = LocalBTextColors.current.primary,
+            color = if (textColorProvider != null) Color.White else fallbackColor,
             textAlign = TextAlign.Center,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { overflow = it.hasVisualOverflow },
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (textColorProvider != null) Modifier.drawPhaseTextTint(textColorProvider)
+                    else Modifier
+                )
                 .clickable(enabled = overflow, onClick = onExpand)
         )
         if (overflow) {
@@ -1875,7 +2044,11 @@ private fun CastRow(
     }
     if (members.isEmpty()) return
     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        items(members, key = { it.name }) { person ->
+        items(
+            items = members,
+            key = { "${it.personId}_${it.name}" },
+            contentType = { "cast_member" }
+        ) { person ->
             // 关掉 ripple：圆形头像上 M3 默认波纹会铺成一块方块，与直播卡片同一处理。
             val interactionSource = remember { MutableInteractionSource() }
             Column(
@@ -1977,7 +2150,7 @@ private fun NeutralChip(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 选集：中性胶囊，选中只靠描边与字重区分，不铺彩色底 */
+/** 选集：中性胶囊，选中只靠描边与字重区分，不铺彩色底（法则 4：显式提供唯一 key 与 contentType） */
 @Composable
 private fun EpisodeChips(episodes: List<VideoEpisode>, selectedId: Int, onClick: (VideoEpisode) -> Unit) {
     if (episodes.isEmpty()) {
@@ -1985,7 +2158,11 @@ private fun EpisodeChips(episodes: List<VideoEpisode>, selectedId: Int, onClick:
         return
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(episodes) { ep ->
+        items(
+            items = episodes,
+            key = { it.episodeId },
+            contentType = { "episode_chip" }
+        ) { ep ->
             NeutralChip(
                 text = formatEpisodeName(ep.name),
                 selected = ep.episodeId == selectedId,
@@ -2006,12 +2183,16 @@ private fun routeDisplayName(route: VideoRoute, fallbackSiteName: String): Strin
     return labeled.displayName()
 }
 
-/** 播放源（线路）：横向滚动，跨站聚合后常有 5+ 条，普通 Row 会把超屏的 chip 裁掉 */
+/** 播放源（线路）：横向滚动，显式提供唯一 key 与 contentType 提升复用效率 */
 @Composable
 private fun RouteChips(routes: List<VideoRoute>, selectedIndex: Int, onSelect: (Int) -> Unit) {
     val fallbackSiteName = remember { TvBoxRepository.selectedSite.value?.name.orEmpty() }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(routes) { index, route ->
+        itemsIndexed(
+            items = routes,
+            key = { index, route -> "${index}_${route.routeId}_${route.siteName}" },
+            contentType = { _, _ -> "route_chip" }
+        ) { index, route ->
             NeutralChip(
                 text = routeDisplayName(route, fallbackSiteName),
                 selected = selectedIndex == index,
@@ -2135,6 +2316,6 @@ private fun VideoDetailData.withTmdbCopy(meta: TmdbMeta?): VideoDetailData {
             ?: m.genres.firstOrNull().orEmpty(),
         // TMDB 的类型是标准分类，比源站的运营标签（「高清」「抢看」）更值得占位。
         tags = m.genres.ifEmpty { tags },
-        posterUrl = posterUrl.takeIf { it.isNotBlank() } ?: m.posterUrl
+        posterUrl = m.posterUrl.takeIf { it.isNotBlank() } ?: posterUrl
     )
 }

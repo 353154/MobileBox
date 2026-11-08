@@ -2,6 +2,7 @@ package com.damon.mobilebox.data.tvbox
 
 import android.content.Context
 import android.util.Log
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -31,6 +32,7 @@ private val Context.tvBoxDataStore by preferencesDataStore(name = "tvbox_subscri
 object TvBoxRepository {
 
     private val KEY_SUBSCRIPTION_URL = stringPreferencesKey("tvbox_sub_url")
+    private val KEY_USER_CLEARED = booleanPreferencesKey("tvbox_user_cleared_sub")
     private val KEY_SUBSCRIPTION_HISTORY = stringPreferencesKey("tvbox_sub_history_json")
     private val KEY_SELECTED_SITE_KEY = stringPreferencesKey("tvbox_selected_site_key")
     private val KEY_CACHED_SITES = stringPreferencesKey("tvbox_cached_sites_json")
@@ -113,6 +115,10 @@ object TvBoxRepository {
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    // 订阅链接同步专用 Loading（避免与 fetchRealVodData 混淆导致弹窗按钮卡死）
+    private val _isSubLoading = MutableStateFlow(false)
+    val isSubLoading: StateFlow<Boolean> = _isSubLoading.asStateFlow()
+
     // 应用上下文：供 selectSite 持久化用户选中的站点、以及 ensureChannelEpg 的全局节目单兜底使用
     @Volatile
     private var appContext: Context? = null
@@ -143,7 +149,7 @@ object TvBoxRepository {
             return Result.failure(Exception("订阅链接不能为空"))
         }
 
-        _isLoading.value = true
+        _isSubLoading.value = true
         return try {
             val result = TvBoxParser.fetchSubscription(trimmedUrl)
             if (result.isFailure) {
@@ -176,6 +182,7 @@ object TvBoxRepository {
 
                     // 持久化保存
                     context.tvBoxDataStore.edit { prefs ->
+                        prefs[KEY_USER_CLEARED] = false
                         prefs[KEY_SUBSCRIPTION_URL] = trimmedUrl
                         prefs[KEY_SUBSCRIPTION_HISTORY] = gson.toJson(updatedHistory)
                         prefs[KEY_CACHED_WAREHOUSES] = gson.toJson(warehouses)
@@ -192,6 +199,7 @@ object TvBoxRepository {
 
                     // 持久化保存
                     context.tvBoxDataStore.edit { prefs ->
+                        prefs[KEY_USER_CLEARED] = false
                         prefs[KEY_SUBSCRIPTION_URL] = trimmedUrl
                         prefs[KEY_SUBSCRIPTION_HISTORY] = gson.toJson(updatedHistory)
                         prefs.remove(KEY_CACHED_WAREHOUSES)
@@ -206,7 +214,7 @@ object TvBoxRepository {
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
-            _isLoading.value = false
+            _isSubLoading.value = false
         }
     }
 
@@ -215,7 +223,7 @@ object TvBoxRepository {
      */
     suspend fun selectWarehouse(context: Context, warehouse: TvBoxWarehouse): Result<List<TvBoxSite>> {
         _selectedWarehouse.value = warehouse
-        _isLoading.value = true
+        _isSubLoading.value = true
         return try {
             val res = loadSingleConfigFromWarehouse(context, warehouse)
             context.tvBoxDataStore.edit { prefs ->
@@ -223,7 +231,7 @@ object TvBoxRepository {
             }
             res
         } finally {
-            _isLoading.value = false
+            _isSubLoading.value = false
         }
     }
 
@@ -505,45 +513,72 @@ object TvBoxRepository {
         }
     }
 
+    /** 配置数据源搜索结果：区分「查询成功」与「数据源不可用（未配置订阅源 / 全部站点连接失败）」。 */
+    sealed interface TvBoxSearchOutcome {
+        data class Success(val hits: List<SearchHit>) : TvBoxSearchOutcome
+        data class Unavailable(val reason: String, val noSourceConfigured: Boolean) : TvBoxSearchOutcome
+    }
+
     /**
-     * 跨站点搜索：并发向所有可搜索站点发 `ac=videolist&wd=` 请求，合并去重后返回。
-     *
-     * 每个站只取第一页（20 条）。同名影片只保留信息最全的一条（总集数最多），
-     * 名称完全匹配的排在最前 —— 各站 id 是自增的、会互相撞，所以列表 key 用 [SearchHit.key]。
+     * 跨站点搜索（带可用性状态检测）：
+     * - 未配置订阅源或无支持搜索的站点时返回 [TvBoxSearchOutcome.Unavailable] (`noSourceConfigured = true`)；
+     * - 所有可搜索站点全部请求超时/网络失败时返回 [TvBoxSearchOutcome.Unavailable] (`noSourceConfigured = false`)；
+     * - 至少有 1 个站点正常响应时返回 [TvBoxSearchOutcome.Success]。
      */
-    suspend fun searchAll(keyword: String): List<SearchHit> = withContext(Dispatchers.IO) {
+    suspend fun searchAllWithStatus(keyword: String): TvBoxSearchOutcome = withContext(Dispatchers.IO) {
         val word = keyword.trim()
-        if (word.isEmpty()) return@withContext emptyList()
+        if (word.isEmpty()) return@withContext TvBoxSearchOutcome.Success(emptyList())
+        if (_currentSites.value.isEmpty()) {
+            return@withContext TvBoxSearchOutcome.Unavailable(
+                reason = "配置数据源不可用：当前未配置任何影视订阅源，请先添加订阅地址或切换至 TMDB 搜索",
+                noSourceConfigured = true
+            )
+        }
         val sites = _currentSites.value.filter {
             it.searchable != 0 && it.api.startsWith("http", ignoreCase = true)
         }
-        if (sites.isEmpty()) return@withContext emptyList()
+        if (sites.isEmpty()) {
+            return@withContext TvBoxSearchOutcome.Unavailable(
+                reason = "配置数据源不可用：当前订阅源中没有支持搜索的站点，请更换订阅源或切换至 TMDB 搜索",
+                noSourceConfigured = true
+            )
+        }
 
-        val merged = coroutineScope {
+        val siteOutcomes = coroutineScope {
             sites.map { site ->
                 async {
-                    runCatching {
-                        // 8 秒封顶：某个站点卡住时不能把整个搜索拖到十几秒
+                    val resp = runCatching {
                         TvBoxParser.fetchMacCmsVodList(
                             site.api,
                             page = 1,
                             keyword = word,
-                            callTimeoutMs = 8_000
-                        ).getOrNull()?.list.orEmpty()
-                            .map { vod ->
-                                SearchHit(
-                                    detail = TvBoxParser.parseMacCmsVodToDetail(vod, site.name),
-                                    siteKey = site.key,
-                                    siteName = site.name
-                                )
-                            }
-                    }.getOrDefault(emptyList())
+                            callTimeoutMs = 5_000
+                        ).getOrNull()
+                    }.getOrNull()
+                    val hits = resp?.list.orEmpty().map { vod ->
+                        SearchHit(
+                            detail = TvBoxParser.parseMacCmsVodToDetail(vod, site.name),
+                            siteKey = site.key,
+                            siteName = site.name
+                        )
+                    }
+                    (resp != null) to hits
                 }
-            }.awaitAll().flatten()
+            }.awaitAll()
         }
-        if (merged.isEmpty()) return@withContext emptyList()
 
-        merged
+        val successCount = siteOutcomes.count { it.first }
+        if (successCount == 0) {
+            return@withContext TvBoxSearchOutcome.Unavailable(
+                reason = "配置数据源当前不可用：尝试连接 ${sites.size} 个订阅站点均无响应，请检查网络、更换订阅源或切换至 TMDB 搜索",
+                noSourceConfigured = false
+            )
+        }
+
+        val merged = siteOutcomes.flatMap { it.second }
+        if (merged.isEmpty()) return@withContext TvBoxSearchOutcome.Success(emptyList())
+
+        val sorted = merged
             .groupBy { it.detail.title.trim() }
             .values
             .mapNotNull { group -> group.maxByOrNull { it.detail.routes.sumOf { r -> r.episodes.size } } }
@@ -551,7 +586,20 @@ object TvBoxRepository {
                 compareByDescending<SearchHit> { it.detail.title.trim() == word }
                     .thenByDescending { it.detail.routes.sumOf { r -> r.episodes.size } }
             )
+        TvBoxSearchOutcome.Success(sorted)
     }
+
+    /**
+     * 跨站点搜索：并发向所有可搜索站点发 `ac=videolist&wd=` 请求，合并去重后返回。
+     *
+     * 每个站只取第一页（20 条）。同名影片只保留信息最全的一条（总集数最多），
+     * 名称完全匹配的排在最前 —— 各站 id 是自增的、会互相撞，所以列表 key 用 [SearchHit.key]。
+     */
+    suspend fun searchAll(keyword: String): List<SearchHit> =
+        when (val outcome = searchAllWithStatus(keyword)) {
+            is TvBoxSearchOutcome.Success -> outcome.hits
+            is TvBoxSearchOutcome.Unavailable -> emptyList()
+        }
 
     /**
      * 详情页跨站线路聚合：按片名精确匹配并发查所有可搜索站点（排除 [excludeSiteKey]），
@@ -745,6 +793,7 @@ object TvBoxRepository {
     suspend fun clearSubscription(context: Context) {
         try {
             context.tvBoxDataStore.edit { prefs ->
+                prefs[KEY_USER_CLEARED] = true
                 prefs.remove(KEY_SUBSCRIPTION_URL)
                 prefs.remove(KEY_SELECTED_SITE_KEY)
                 prefs.remove(KEY_CACHED_SITES)
@@ -756,6 +805,8 @@ object TvBoxRepository {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+        com.damon.mobilebox.ui.category.CategoryRowCache.clear()
+        com.damon.mobilebox.ui.search.SearchMemory.clearResults()
         _savedSubscriptionUrl.value = ""
         _rawLives.value = emptyList()
         _currentWarehouses.value = emptyList()
@@ -810,12 +861,13 @@ object TvBoxRepository {
 
     /**
      * 初始化时读取本地缓存的真实订阅与站点 (杜绝任何默认假数据源注入)
+     * 全程在 Dispatchers.IO 执行：站点列表与数千条直播频道的 Gson 反序列化及去重绝不能阻塞冷启动 UI 主线程。
      */
-    suspend fun initFromCache(context: Context) {
+    suspend fun initFromCache(context: Context) = withContext(Dispatchers.IO) {
         appContext = context.applicationContext
-        if (!cacheInitialized.compareAndSet(false, true)) return
+        if (!cacheInitialized.compareAndSet(false, true)) return@withContext
         try {
-            val prefs = context.tvBoxDataStore.data.firstOrNull() ?: return
+            val prefs = context.tvBoxDataStore.data.firstOrNull() ?: return@withContext
             val savedUrl = prefs[KEY_SUBSCRIPTION_URL]?.trim() ?: ""
 
             // 恢复历史记录
@@ -826,8 +878,11 @@ object TvBoxRepository {
                 if (history != null) _subscriptionHistory.value = history
             }
 
-            // 如果没有用户主动保存的订阅链接，则坚决视为空白初始状态，并清空历史旧缓存
-            if (savedUrl.isBlank()) {
+            val userCleared = prefs[KEY_USER_CLEARED] ?: false
+            val cachedSitesJson = prefs[KEY_CACHED_SITES]
+
+            // 仅当用户明确主动清空过、且当前没有任何有效订阅链接与缓存时，才视为空白状态
+            if (userCleared && savedUrl.isBlank() && cachedSitesJson.isNullOrBlank()) {
                 _savedSubscriptionUrl.value = ""
                 _currentSites.value = emptyList()
                 _selectedSite.value = null
@@ -835,19 +890,20 @@ object TvBoxRepository {
                 _realCategories.value = emptyList()
                 _liveGroups.value = emptyList()
                 _liveChannels.value = emptyList()
+                return@withContext
+            }
 
-                // 例外：分发版内置了默认订阅源（gradle 从 local.properties 注入）时自动订阅一次，
-                // 让收到 APK 的人装上就能直接看片，不用自己去设置里找源。
-                // 注意这不是「内置假数据」—— 源地址来自真实订阅，解析失败也不会伪造任何内容。
+            // 首次启动（从未清空且无任何本地缓存），使用分发版内置的默认订阅
+            if (savedUrl.isBlank() && cachedSitesJson.isNullOrBlank()) {
                 val builtInUrl = BuildConfig.DEFAULT_SUB_URL
-                if (builtInUrl.isNotBlank()) {
+                if (builtInUrl.isNotBlank() && !userCleared) {
                     Log.i("MB-SUB", "首次启动，使用内置默认订阅: $builtInUrl")
                     val builtInResult = loadSubscription(context, builtInUrl)
                     if (builtInResult.isFailure) {
                         Log.w("MB-SUB", "内置默认订阅失败: ${builtInResult.exceptionOrNull()?.message}")
                     }
                 }
-                return
+                return@withContext
             }
 
             _savedSubscriptionUrl.value = savedUrl
@@ -865,7 +921,6 @@ object TvBoxRepository {
             }
 
             // 恢复站点列表
-            val cachedSitesJson = prefs[KEY_CACHED_SITES]
             val selectedKey = prefs[KEY_SELECTED_SITE_KEY]
             var chosenSite: TvBoxSite? = null
             if (!cachedSitesJson.isNullOrBlank()) {

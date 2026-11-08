@@ -1,11 +1,15 @@
 package com.damon.mobilebox.ui.player
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class VideoEpisode(
     val episodeId: Int,
     val name: String,
     val streamUrl: String
 )
 
+@Immutable
 data class VideoRoute(
     val routeId: String,
     val routeName: String,
@@ -31,6 +35,7 @@ fun VideoRoute.displayName(): String = buildString {
     if (tag.isNotBlank()) append(' ').append(tag)
 }
 
+@Immutable
 data class VideoDetailData(
     val id: String,
     val title: String,

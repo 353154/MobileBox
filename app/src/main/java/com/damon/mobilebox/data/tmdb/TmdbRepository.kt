@@ -2,7 +2,11 @@ package com.damon.mobilebox.data.tmdb
 
 import android.content.Context
 import android.os.SystemClock
+import com.damon.mobilebox.data.watch.PlaybackSettings
 import com.google.gson.Gson
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /**
  * 刮削编排：缓存 → 搜索 → 详情 → 熔断降级。
@@ -32,6 +36,10 @@ object TmdbRepository {
         fun trip() {
             cooldownUntil = SystemClock.elapsedRealtime() + COOLDOWN_MS
         }
+
+        fun reset() {
+            cooldownUntil = 0L
+        }
     }
 
     private val proxyHealth = Health()
@@ -40,6 +48,19 @@ object TmdbRepository {
     private fun healthOf(route: TmdbClient.Route): Health = when (route) {
         TmdbClient.Route.PROXY -> proxyHealth
         TmdbClient.Route.DIRECT -> directHealth
+    }
+
+    /** 是否存在编译期内置的默认 TMDB Key。 */
+    fun hasBuiltInKey(): Boolean = TmdbConfig.hasDefaultToken
+
+    /** 当用户在设置中修改或清空自定义 TMDB Key 时，立即重置失效标记与线路熔断冷却。 */
+    fun onApiKeyChanged() {
+        TmdbConfig.clearInvalid()
+        proxyHealth.reset()
+        directHealth.reset()
+        if (!TmdbConfig.isConfigured) {
+            HomeCache.clear()
+        }
     }
 
     // ---------------- 对外入口 ----------------
@@ -122,6 +143,102 @@ object TmdbRepository {
         }
     }
 
+    /** TMDB 搜索页结果：区分「查询成功（含空列表）」与「TMDB 服务不可用（未配置/凭据失效/网络不可达）」。 */
+    sealed interface TmdbSearchCatalogResult {
+        data class Success(
+            val movies: List<TmdbMeta>,
+            val tvShows: List<TmdbMeta>
+        ) : TmdbSearchCatalogResult
+
+        data class Unavailable(val reason: String) : TmdbSearchCatalogResult
+    }
+
+    /** 检查 TMDB 服务基础配置是否可用。 */
+    fun isServiceAvailable(): Boolean = TmdbConfig.isConfigured && !TmdbConfig.tokenInvalid
+
+    /**
+     * 搜索页专用 TMDB 影视搜索：并发检索电影（`/3/search/movie`）与剧集（`/3/search/tv`），
+     * 并在 TMDB 未配置、凭据失效或网络不可达时返回明确的 [TmdbSearchCatalogResult.Unavailable] 提示。
+     */
+    suspend fun searchCatalog(keyword: String): TmdbSearchCatalogResult {
+        val word = keyword.trim()
+        if (word.isEmpty()) return TmdbSearchCatalogResult.Success(emptyList(), emptyList())
+        if (!TmdbConfig.isConfigured) {
+            return TmdbSearchCatalogResult.Unavailable("TMDB 服务不可用：尚未配置 TMDB 访问凭据（Token）")
+        }
+        if (TmdbConfig.tokenInvalid) {
+            return TmdbSearchCatalogResult.Unavailable("TMDB 服务不可用：当前 TMDB 访问凭据（Token）已失效或被拒绝")
+        }
+
+        val (movieBody, tvBody) = coroutineScope {
+            val movieDeferred = async {
+                request(
+                    "/3/search/movie",
+                    mapOf(
+                        "language" to LANGUAGE,
+                        "query" to word,
+                        "include_adult" to "false",
+                        "page" to "1"
+                    )
+                )
+            }
+            val tvDeferred = async {
+                request(
+                    "/3/search/tv",
+                    mapOf(
+                        "language" to LANGUAGE,
+                        "query" to word,
+                        "include_adult" to "false",
+                        "page" to "1"
+                    )
+                )
+            }
+            movieDeferred.await() to tvDeferred.await()
+        }
+
+        if (movieBody == null && tvBody == null) {
+            return TmdbSearchCatalogResult.Unavailable(
+                "TMDB 服务当前不可用：网络连接超时或无法访问 TMDB 接口，请检查网络或切换至「配置数据源」搜索"
+            )
+        }
+
+        fun mapSearchItems(body: String?, mediaType: String): List<TmdbMeta> {
+            val items = body?.let {
+                runCatching { gson.fromJson(it, TmdbSearchResponse::class.java) }.getOrNull()
+            }?.results.orEmpty()
+            return items
+                .filter { it.id > 0 && it.displayTitle.isNotBlank() }
+                .sortedWith(
+                    compareByDescending<TmdbSearchItem> { it.displayTitle.trim() == word }
+                        .thenByDescending { !it.posterPath.isNullOrBlank() }
+                        .thenByDescending { it.popularity ?: 0.0 }
+                )
+                .map { item ->
+                    remember(
+                        TmdbMeta(
+                            tmdbId = item.id,
+                            mediaType = mediaType,
+                            title = item.displayTitle.trim(),
+                            overview = item.overview.orEmpty().trim(),
+                            voteAverage = item.voteAverage ?: 0.0,
+                            voteCount = item.voteCount ?: 0,
+                            year = item.yearText,
+                            releaseDate = item.dateText,
+                            genres = TmdbGenreZh.fromIds(item.genreIds),
+                            posterUrl = TmdbImage.poster(item.posterPath),
+                            backdropUrl = TmdbImage.backdrop(item.backdropPath),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+        }
+
+        return TmdbSearchCatalogResult.Success(
+            movies = mapSearchItems(movieBody, "movie"),
+            tvShows = mapSearchItems(tvBody, "tv")
+        )
+    }
+
     // ---------------- 首页轮播 ----------------
 
     private const val TRENDING_TTL_MS = 60L * 60 * 1000
@@ -151,32 +268,93 @@ object TmdbRepository {
     private var trendingAt = 0L
 
     @Volatile
+    private var trendingRegionKey = ""
+
+    @Volatile
     private var trendingList: List<TmdbMeta> = emptyList()
 
+    /** 当前全局生效的 TMDB 数据来源语言/地区（默认跟随系统语言）。 */
+    fun activeRegion(): TmdbRegionFilter = PlaybackSettings.tmdbLanguage.resolve()
+
+    private fun activeRegionParams(): Map<String, String> =
+        PlaybackSettings.tmdbLanguage.queryParams()
+
     /**
-     * 首页 Hero 轮播：TMDB 本周趋势。
+     * 首页 Hero 轮播：按当前 TMDB 数据来源语言（默认跟随系统语言）拉取近期热门剧集与电影。
      *
-     * 只留同时有 `backdrop_path` 与 `overview` 的条目 —— 轮播是大图 + 文案叠加，
-     * 缺其中任何一个都会空出半屏。标题去重（趋势榜常有同名的电影与剧集重剪版）。
-     *
-     * 只有 `media_type` / `vote_average` / `genre_ids`（未翻译），所以**不带类型标签**，
-     * 底部信息行只显示「电影 / 剧集 · 年份 · 评分」。类型名要额外打五次详情才能拿到，
-     * 为了几行小字多花五倍请求不划算；详情页会补上。
+     * 只留有 `backdrop_path` 的条目（优先同时有 `overview`），标题去重。
      */
     suspend fun trending(limit: Int = 8, force: Boolean = false): List<TmdbMeta> {
-        if (!force && trendingList.isNotEmpty() && SystemClock.elapsedRealtime() - trendingAt < TRENDING_TTL_MS) {
+        val regionKey = activeRegion().name
+        if (!force &&
+            trendingRegionKey == regionKey &&
+            trendingList.isNotEmpty() &&
+            SystemClock.elapsedRealtime() - trendingAt < TRENDING_TTL_MS
+        ) {
             return trendingList.take(limit)
         }
-        val body = request("/3/trending/all/week", mapOf("language" to LANGUAGE))
-            ?: return trendingList.take(limit)
-        val parsed = runCatching { gson.fromJson(body, TmdbSearchResponse::class.java) }.getOrNull()
-        val items = parsed?.results.orEmpty()
-            .filter { item ->
-                item.id > 0 &&
-                    (item.mediaType == "movie" || item.mediaType == "tv") &&
-                    !item.backdropPath.isNullOrBlank() &&
-                    !item.overview.isNullOrBlank()
+        val regionParams = activeRegionParams()
+        val (tvBody, movieBody) = coroutineScope {
+            val tvDeferred = async {
+                request(
+                    "/3/discover/tv",
+                    mapOf(
+                        "language" to LANGUAGE,
+                        "sort_by" to "popularity.desc",
+                        "include_adult" to "false",
+                        "page" to "1"
+                    ) + regionParams
+                )
             }
+            val movieDeferred = async {
+                request(
+                    "/3/discover/movie",
+                    mapOf(
+                        "language" to LANGUAGE,
+                        "sort_by" to "popularity.desc",
+                        "include_adult" to "false",
+                        "page" to "1"
+                    ) + regionParams
+                )
+            }
+            tvDeferred.await() to movieDeferred.await()
+        }
+        val tvParsed = tvBody?.let {
+            runCatching { gson.fromJson(it, TmdbSearchResponse::class.java) }.getOrNull()
+        }?.results.orEmpty().map { it.copy(mediaType = "tv") }
+        val movieParsed = movieBody?.let {
+            runCatching { gson.fromJson(it, TmdbSearchResponse::class.java) }.getOrNull()
+        }?.results.orEmpty().map { it.copy(mediaType = "movie") }
+
+        val interleaved = mutableListOf<TmdbSearchItem>()
+        val maxLen = maxOf(tvParsed.size, movieParsed.size)
+        for (i in 0 until maxLen) {
+            if (i < tvParsed.size) interleaved.add(tvParsed[i])
+            if (i < movieParsed.size) interleaved.add(movieParsed[i])
+        }
+
+        val rawCandidates = if (interleaved.isNotEmpty()) {
+            interleaved
+        } else {
+            val fallbackBody = request("/3/trending/all/week", mapOf("language" to LANGUAGE))
+            fallbackBody?.let {
+                runCatching { gson.fromJson(it, TmdbSearchResponse::class.java) }.getOrNull()
+            }?.results.orEmpty()
+        }
+
+        val withOverview = rawCandidates.filter { item ->
+            item.id > 0 &&
+                (item.mediaType == "movie" || item.mediaType == "tv") &&
+                !item.backdropPath.isNullOrBlank() &&
+                !item.overview.isNullOrBlank()
+        }
+        val withoutOverview = rawCandidates.filter { item ->
+            item.id > 0 &&
+                (item.mediaType == "movie" || item.mediaType == "tv") &&
+                !item.backdropPath.isNullOrBlank() &&
+                item.overview.isNullOrBlank()
+        }
+        val items = (withOverview + withoutOverview)
             .distinctBy { it.displayTitle.trim() }
             .take(limit)
             .map { item ->
@@ -189,6 +367,8 @@ object TmdbRepository {
                     voteAverage = item.voteAverage ?: 0.0,
                     voteCount = item.voteCount ?: 0,
                     year = item.yearText,
+                    releaseDate = item.dateText,
+                    genres = TmdbGenreZh.fromIds(item.genreIds),
                     posterUrl = TmdbImage.poster(item.posterPath),
                     backdropUrl = TmdbImage.backdrop(item.backdropPath),
                     updatedAt = System.currentTimeMillis()
@@ -197,8 +377,9 @@ object TmdbRepository {
         if (items.isNotEmpty()) {
             items.forEach { remember(it) }
             trendingList = items
+            trendingRegionKey = regionKey
             trendingAt = SystemClock.elapsedRealtime()
-            android.util.Log.d("MB-TMDB", "trending -> ${items.size} items")
+            android.util.Log.d("MB-TMDB", "trending($regionKey) -> ${items.size} items")
         }
         return items
     }
@@ -250,12 +431,14 @@ object TmdbRepository {
                 if (title.isEmpty()) return@mapNotNull null
                 TmdbMeta(
                     tmdbId = item.id,
-                    mediaType = mediaType,
+                    mediaType = item.mediaType ?: mediaType,
                     title = title,
                     overview = item.overview.orEmpty().trim(),
                     voteAverage = item.voteAverage ?: 0.0,
                     voteCount = item.voteCount ?: 0,
                     year = item.yearText,
+                    releaseDate = item.dateText,
+                    genres = TmdbGenreZh.fromIds(item.genreIds),
                     posterUrl = TmdbImage.poster(item.posterPath),
                     backdropUrl = TmdbImage.backdrop(item.backdropPath),
                     updatedAt = System.currentTimeMillis()
@@ -270,17 +453,524 @@ object TmdbRepository {
         return items
     }
 
-    /** 院线在映（含点映），国内源站覆盖最差，但海报墙最好看。 */
+    /** 正在热映（按当前 TMDB 数据来源语言拉取热门电影）。 */
     suspend fun nowPlaying(limit: Int = 14, force: Boolean = false): List<TmdbMeta> =
-        list("/3/movie/now_playing", "movie", limit, force)
+        list(
+            path = "/3/discover/movie",
+            mediaType = "movie",
+            limit = limit,
+            force = force,
+            extra = mapOf(
+                "sort_by" to "popularity.desc",
+                "include_adult" to "false"
+            ) + activeRegionParams()
+        )
 
-    /** 本周在播的剧集（不是「今日播出」，更新节奏更稳）。 */
+    /** 正在播出（按当前 TMDB 数据来源语言拉取在播/热播剧集）。 */
     suspend fun onTheAir(limit: Int = 14, force: Boolean = false): List<TmdbMeta> =
-        list("/3/tv/on_the_air", "tv", limit, force)
+        list(
+            path = "/3/discover/tv",
+            mediaType = "tv",
+            limit = limit,
+            force = force,
+            extra = mapOf(
+                "sort_by" to "popularity.desc",
+                "include_adult" to "false"
+            ) + activeRegionParams()
+        )
 
-    /** 影史高分，用来兜住「最近没好片」时的页面观感。 */
-    suspend fun topRated(limit: Int = 14, force: Boolean = false): List<TmdbMeta> =
-        list("/3/movie/top_rated", "movie", limit, force)
+    /** 高分电影（按当前 TMDB 数据来源语言拉取高分电影，不足 15 部时自动补齐全球高分经典供海报墙展示）。 */
+    suspend fun topRated(limit: Int = 18, force: Boolean = false): List<TmdbMeta> {
+        val primary = list(
+            path = "/3/discover/movie",
+            mediaType = "movie",
+            limit = limit,
+            force = force,
+            extra = mapOf(
+                "sort_by" to "vote_average.desc",
+                "vote_count.gte" to "25",
+                "include_adult" to "false"
+            ) + activeRegionParams()
+        ).ifEmpty {
+            list(
+                path = "/3/discover/movie",
+                mediaType = "movie",
+                limit = limit,
+                force = force,
+                extra = mapOf(
+                    "sort_by" to "vote_average.desc",
+                    "vote_count.gte" to "3",
+                    "include_adult" to "false"
+                ) + activeRegionParams()
+            )
+        }
+        if (primary.size >= 15) return primary.take(limit)
+        val global = list(
+            path = "/3/movie/top_rated",
+            mediaType = "movie",
+            limit = limit,
+            force = force
+        )
+        return (primary + global).distinctBy { "${it.mediaType}:${it.tmdbId}" }.take(limit)
+    }
+
+    /** 高分剧集（按当前 TMDB 数据来源语言拉取高分剧集，不足 15 部时自动补齐全球高分剧集供海报墙展示）。 */
+    suspend fun topRatedTv(limit: Int = 18, force: Boolean = false): List<TmdbMeta> {
+        val primary = list(
+            path = "/3/discover/tv",
+            mediaType = "tv",
+            limit = limit,
+            force = force,
+            extra = mapOf(
+                "sort_by" to "vote_average.desc",
+                "vote_count.gte" to "15",
+                "include_adult" to "false"
+            ) + activeRegionParams()
+        ).ifEmpty {
+            list(
+                path = "/3/discover/tv",
+                mediaType = "tv",
+                limit = limit,
+                force = force,
+                extra = mapOf(
+                    "sort_by" to "vote_average.desc",
+                    "vote_count.gte" to "3",
+                    "include_adult" to "false"
+                ) + activeRegionParams()
+            )
+        }
+        if (primary.size >= 15) return primary.take(limit)
+        val global = list(
+            path = "/3/tv/top_rated",
+            mediaType = "tv",
+            limit = limit,
+            force = force
+        )
+        return (primary + global).distinctBy { "${it.mediaType}:${it.tmdbId}" }.take(limit)
+    }
+
+    /** 本周趋势（横向 16:9 卡片列表与更多展开页，融合当前语言的剧集与电影热门趋势）。 */
+    suspend fun trendingWeek(limit: Int = 18, force: Boolean = false): List<TmdbMeta> = coroutineScope {
+        val regionParams = activeRegionParams()
+        val tvTask = async {
+            list(
+                path = "/3/discover/tv",
+                mediaType = "tv",
+                limit = limit,
+                force = force,
+                extra = mapOf(
+                    "sort_by" to "popularity.desc",
+                    "include_adult" to "false"
+                ) + regionParams
+            )
+        }
+        val movieTask = async {
+            list(
+                path = "/3/discover/movie",
+                mediaType = "movie",
+                limit = limit,
+                force = force,
+                extra = mapOf(
+                    "sort_by" to "popularity.desc",
+                    "include_adult" to "false"
+                ) + regionParams
+            )
+        }
+        val tvList = tvTask.await()
+        val movieList = movieTask.await()
+        val merged = mutableListOf<TmdbMeta>()
+        val maxLen = maxOf(tvList.size, movieList.size)
+        for (i in 0 until maxLen) {
+            if (i < tvList.size) merged.add(tvList[i])
+            if (i < movieList.size) merged.add(movieList[i])
+        }
+        merged.distinctBy { "${it.mediaType}:${it.tmdbId}" }.take(limit)
+    }
+
+    /** 近一月 · 热门综艺（真人秀 10764 / 脱口秀 10767，跟随当前 TMDB 数据来源语言）。 */
+    suspend fun recentHotVariety(limit: Int = 16, force: Boolean = false): List<TmdbMeta> =
+        list(
+            path = "/3/discover/tv",
+            mediaType = "tv",
+            limit = limit,
+            force = force,
+            extra = mapOf(
+                "with_genres" to "10764|10767",
+                "sort_by" to "popularity.desc",
+                "include_adult" to "false"
+            ) + activeRegionParams()
+        ).ifEmpty {
+            list(
+                path = "/3/discover/tv",
+                mediaType = "tv",
+                limit = limit,
+                force = force,
+                extra = mapOf(
+                    "with_genres" to "10764|10767",
+                    "sort_by" to "popularity.desc",
+                    "include_adult" to "false"
+                )
+            )
+        }
+
+    /** 近一月 · 热门剧集（排除综艺与动画，取当前数据来源语言的热播剧集）。 */
+    suspend fun recentHotTv(limit: Int = 16, force: Boolean = false): List<TmdbMeta> =
+        list(
+            path = "/3/discover/tv",
+            mediaType = "tv",
+            limit = limit,
+            force = force,
+            extra = mapOf(
+                "without_genres" to "10764,10767,16",
+                "sort_by" to "popularity.desc",
+                "include_adult" to "false"
+            ) + activeRegionParams()
+        )
+
+    /** 备受欢迎电影（取当前数据来源语言最受关注的电影）。 */
+    suspend fun popularMovies(limit: Int = 16, force: Boolean = false): List<TmdbMeta> =
+        list(
+            path = "/3/discover/movie",
+            mediaType = "movie",
+            limit = limit,
+            force = force,
+            extra = mapOf(
+                "sort_by" to "popularity.desc",
+                "vote_count.gte" to "5",
+                "include_adult" to "false"
+            ) + activeRegionParams()
+        )
+
+    /**
+     * 按页拉取 TMDB 列表并返回是否还有下一页（供所有展开页无限下拉加载使用）。
+     */
+    private suspend fun listPaged(
+        path: String,
+        mediaType: String,
+        page: Int,
+        extra: Map<String, String> = emptyMap()
+    ): TmdbPageResult<TmdbMeta> {
+        val params = mapOf("language" to LANGUAGE) + extra + ("page" to page.toString())
+        val body = request(path, params) ?: return TmdbPageResult(emptyList(), false)
+        val parsed = runCatching { gson.fromJson(body, TmdbSearchResponse::class.java) }.getOrNull()
+            ?: return TmdbPageResult(emptyList(), false)
+        val rawResults = parsed.results.orEmpty()
+        val items = rawResults
+            .filter { it.id > 0 && !it.posterPath.isNullOrBlank() }
+            .mapNotNull { item ->
+                val title = item.displayTitle.trim()
+                if (title.isEmpty()) return@mapNotNull null
+                TmdbMeta(
+                    tmdbId = item.id,
+                    mediaType = item.mediaType ?: mediaType,
+                    title = title,
+                    overview = item.overview.orEmpty().trim(),
+                    voteAverage = item.voteAverage ?: 0.0,
+                    voteCount = item.voteCount ?: 0,
+                    year = item.yearText,
+                    releaseDate = item.dateText,
+                    genres = TmdbGenreZh.fromIds(item.genreIds),
+                    posterUrl = TmdbImage.poster(item.posterPath),
+                    backdropUrl = TmdbImage.backdrop(item.backdropPath),
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+            .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+        items.forEach { remember(it) }
+        val totalPages = parsed.totalPages.coerceAtMost(500)
+        val hasMore = page < totalPages && rawResults.isNotEmpty()
+        return TmdbPageResult(items, hasMore)
+    }
+
+    /**
+     * 榜单展开页（三列网格）专用的地区/语言过滤分页请求。
+     * 当 [region] 为 [TmdbRegionFilter.FOLLOW] 时，自动使用设置中配置的 TMDB 数据来源语言（默认系统语言）。
+     */
+    suspend fun fetchSectionPage(
+        sectionKey: String,
+        region: TmdbRegionFilter,
+        page: Int = 1
+    ): TmdbPageResult<TmdbMeta> {
+        val regionParams = region.queryParams(PlaybackSettings.tmdbLanguage)
+        if (sectionKey == "weekly_trend") {
+            return coroutineScope {
+                val tvTask = async {
+                    listPaged(
+                        path = "/3/discover/tv",
+                        mediaType = "tv",
+                        page = page,
+                        extra = mapOf("sort_by" to "popularity.desc", "include_adult" to "false") + regionParams
+                    )
+                }
+                val movieTask = async {
+                    listPaged(
+                        path = "/3/discover/movie",
+                        mediaType = "movie",
+                        page = page,
+                        extra = mapOf("sort_by" to "popularity.desc", "include_adult" to "false") + regionParams
+                    )
+                }
+                val tvRes = tvTask.await()
+                val movieRes = movieTask.await()
+                val merged = mutableListOf<TmdbMeta>()
+                val maxLen = maxOf(tvRes.items.size, movieRes.items.size)
+                for (i in 0 until maxLen) {
+                    if (i < tvRes.items.size) merged.add(tvRes.items[i])
+                    if (i < movieRes.items.size) merged.add(movieRes.items[i])
+                }
+                TmdbPageResult(
+                    items = merged.distinctBy { "${it.mediaType}:${it.tmdbId}" },
+                    hasMore = tvRes.hasMore || movieRes.hasMore
+                )
+            }
+        }
+
+        val (path, mediaType, baseExtra) = when (sectionKey) {
+            "variety" -> Triple(
+                "/3/discover/tv",
+                "tv",
+                mapOf(
+                    "with_genres" to "10764|10767",
+                    "sort_by" to "popularity.desc",
+                    "include_adult" to "false"
+                )
+            )
+            "hot_tv" -> Triple(
+                "/3/discover/tv",
+                "tv",
+                mapOf(
+                    "without_genres" to "10764,10767,16",
+                    "sort_by" to "popularity.desc",
+                    "include_adult" to "false"
+                )
+            )
+            "popular_movie", "hot" -> Triple(
+                "/3/discover/movie",
+                "movie",
+                mapOf(
+                    "sort_by" to "popularity.desc",
+                    "vote_count.gte" to "5",
+                    "include_adult" to "false"
+                )
+            )
+            "airing" -> Triple(
+                "/3/discover/tv",
+                "tv",
+                mapOf("sort_by" to "popularity.desc", "include_adult" to "false")
+            )
+            "top_tv" -> Triple(
+                "/3/discover/tv",
+                "tv",
+                mapOf(
+                    "sort_by" to "vote_average.desc",
+                    "vote_count.gte" to "10",
+                    "include_adult" to "false"
+                )
+            )
+            "top", "top_movie" -> Triple(
+                "/3/discover/movie",
+                "movie",
+                mapOf(
+                    "sort_by" to "vote_average.desc",
+                    "vote_count.gte" to "20",
+                    "include_adult" to "false"
+                )
+            )
+            else -> Triple(
+                "/3/discover/movie",
+                "movie",
+                mapOf("sort_by" to "popularity.desc", "include_adult" to "false")
+            )
+        }
+
+        val primary = listPaged(path, mediaType, page, baseExtra + regionParams)
+        if (primary.items.isNotEmpty() || page > 1) return primary
+        // 若某小语种第 1 页为空（如高分投票门槛过高），放宽票数门槛再试一次
+        val relaxedExtra = baseExtra + ("vote_count.gte" to "2") + regionParams
+        return listPaged(path, mediaType, page, relaxedExtra)
+    }
+
+    /**
+     * 分类浏览展开页（三列网格）专用的按类型 + 排序选项分页请求。
+     */
+    suspend fun fetchGenrePage(
+        genreId: Int,
+        sort: TmdbSortOption,
+        page: Int = 1
+    ): TmdbPageResult<TmdbMeta> {
+        val minVotes = when (sort) {
+            TmdbSortOption.VOTE_AVERAGE_DESC -> "20"
+            TmdbSortOption.DATE_ASC -> "5"
+            else -> "2"
+        }
+        val globalExtra = mapOf(
+            "with_genres" to genreId.toString(),
+            "sort_by" to sort.sortBy,
+            "vote_count.gte" to minVotes,
+            "include_adult" to "false"
+        )
+        val regionExtra = globalExtra + activeRegionParams()
+        val regionPage = listPaged("/3/discover/movie", "movie", page, regionExtra)
+        if (regionPage.items.size >= 6 || regionPage.hasMore) {
+            return regionPage
+        }
+        // 当某分类在当前单一语言下条目较少（如西部片在中文/泰文下不足一页）时，自动衔接全球同类型分页数据
+        val globalPage = listPaged("/3/discover/movie", "movie", page, globalExtra)
+        val combined = (regionPage.items + globalPage.items).distinctBy { "${it.mediaType}:${it.tmdbId}" }
+        return TmdbPageResult(combined, globalPage.hasMore)
+    }
+
+    /**
+     * 热门人物展开页分页请求：第 1 页融合当前语言代表演员与流行人物榜，后续页按页码递增拉取。
+     */
+    suspend fun fetchPeoplePage(page: Int = 1): TmdbPageResult<TmdbPerson> {
+        if (page == 1) {
+            val firstBatch = popularPeople(pages = 1, force = false)
+            return TmdbPageResult(firstBatch, hasMore = firstBatch.isNotEmpty())
+        }
+        val body = request(
+            "/3/person/popular",
+            mapOf("language" to LANGUAGE, "page" to page.toString())
+        ) ?: return TmdbPageResult(emptyList(), false)
+        val parsed = runCatching {
+            gson.fromJson(body, TmdbPersonSearchResponse::class.java)
+        }.getOrNull() ?: return TmdbPageResult(emptyList(), false)
+        val rawResults = parsed.results.orEmpty()
+        val items = rawResults.mapNotNull { item ->
+            val name = item.name?.trim().orEmpty()
+            val profileUrl = TmdbImage.profile(item.profilePath)
+            if (item.id > 0 && name.isNotEmpty() && profileUrl.isNotEmpty()) {
+                val role = when (item.department?.trim()) {
+                    "Directing" -> "导演"
+                    "Writing" -> "编剧"
+                    "Production" -> "制片"
+                    else -> "演员"
+                }
+                TmdbPerson(
+                    name = name,
+                    role = role,
+                    profileUrl = profileUrl,
+                    personId = item.id
+                )
+            } else null
+        }.distinctBy { it.personId }
+        val totalPages = parsed.totalPages.coerceAtMost(500)
+        return TmdbPageResult(items, hasMore = page < totalPages && rawResults.isNotEmpty())
+    }
+
+    private val popularPeopleByRegion =
+        java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<TmdbPerson>>>()
+
+    /**
+     * 首页「热门人物」模块与热门人物展开页：
+     * 根据当前 TMDB 数据来源语言，从该语种/地区最热门的剧集与电影演职员表中提取代表人物，
+     * 并用 `/3/person/popular` 兜底补齐。
+     */
+    suspend fun popularPeople(pages: Int = 1, force: Boolean = false): List<TmdbPerson> {
+        val regionKey = activeRegion().name
+        val targetCount = pages * 20
+        if (!force) {
+            popularPeopleByRegion[regionKey]?.let { (at, cached) ->
+                if (cached.size >= (if (pages > 1) 20 else 10) &&
+                    SystemClock.elapsedRealtime() - at < ROW_TTL_MS
+                ) {
+                    return cached.take(targetCount)
+                }
+            }
+        }
+
+        val collected = mutableListOf<TmdbPerson>()
+        // 1. 从当前数据源语言的热门剧集与热门电影中并发提取主要演职人员
+        val seedWorks = coroutineScope {
+            val tvSeeds = async { onTheAir(6, force) }
+            val movieSeeds = async { nowPlaying(6, force) }
+            (tvSeeds.await().take(4) + movieSeeds.await().take(4))
+                .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+                .take(6)
+        }
+        if (seedWorks.isNotEmpty()) {
+            val castLists = coroutineScope {
+                seedWorks.map { work ->
+                    async {
+                        val body = request(
+                            "/3/${work.mediaType}/${work.tmdbId}/credits",
+                            mapOf("language" to LANGUAGE)
+                        ) ?: return@async emptyList<TmdbPerson>()
+                        val credits = runCatching {
+                            gson.fromJson(body, TmdbCredits::class.java)
+                        }.getOrNull() ?: return@async emptyList<TmdbPerson>()
+                        val directors = credits.crew.orEmpty()
+                            .filter { it.job == "Director" && it.id > 0 && !it.profilePath.isNullOrBlank() }
+                            .take(1)
+                            .mapNotNull { crew ->
+                                val n = crew.name?.trim().orEmpty()
+                                val url = TmdbImage.profile(crew.profilePath)
+                                if (n.isEmpty() || url.isEmpty()) null
+                                else TmdbPerson(name = n, role = "导演", profileUrl = url, personId = crew.id)
+                            }
+                        val actors = credits.cast.orEmpty()
+                            .sortedBy { it.order }
+                            .filter { it.id > 0 && !it.profilePath.isNullOrBlank() }
+                            .take(6)
+                            .mapNotNull { member ->
+                                val n = member.name?.trim().orEmpty()
+                                val url = TmdbImage.profile(member.profilePath)
+                                if (n.isEmpty() || url.isEmpty()) null
+                                else TmdbPerson(name = n, role = "演员", profileUrl = url, personId = member.id)
+                            }
+                        directors + actors
+                    }
+                }.awaitAll()
+            }
+            // 交错合并各部热门作品的主演与导演，避免同一部剧的演员扎堆
+            val maxCast = castLists.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until maxCast) {
+                for (list in castLists) {
+                    if (i < list.size) collected.add(list[i])
+                }
+            }
+        }
+
+        // 2. 若数量不足（或需要展开页更多条目），用 /3/person/popular 补齐
+        if (collected.distinctBy { it.personId }.size < targetCount) {
+            for (p in 1..pages.coerceIn(1, 2)) {
+                val body = request(
+                    "/3/person/popular",
+                    mapOf("language" to LANGUAGE, "page" to p.toString())
+                ) ?: continue
+                val parsed = runCatching {
+                    gson.fromJson(body, TmdbPersonSearchResponse::class.java)
+                }.getOrNull()
+                parsed?.results.orEmpty().forEach { item ->
+                    val name = item.name?.trim().orEmpty()
+                    val profileUrl = TmdbImage.profile(item.profilePath)
+                    if (item.id > 0 && name.isNotEmpty() && profileUrl.isNotEmpty()) {
+                        val role = when (item.department?.trim()) {
+                            "Directing" -> "导演"
+                            "Writing" -> "编剧"
+                            "Production" -> "制片"
+                            else -> "演员"
+                        }
+                        collected.add(
+                            TmdbPerson(
+                                name = name,
+                                role = role,
+                                profileUrl = profileUrl,
+                                personId = item.id
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        val distinct = collected.distinctBy { it.personId }
+        if (distinct.isNotEmpty()) {
+            popularPeopleByRegion[regionKey] = SystemClock.elapsedRealtime() to distinct
+            return distinct.take(targetCount)
+        }
+        return popularPeopleByRegion[regionKey]?.second.orEmpty().take(targetCount)
+    }
 
     // ---------------- 分类页：类型表 + 按类型拉片 ----------------
 
@@ -321,30 +1011,43 @@ object TmdbRepository {
     }
 
     /**
-     * 某个类型下的热门片：`discover` + `sort_by=popularity.desc`。
-     *
-     * `vote_count.gte=50` 不能省 —— 不带它，「科幻」第一屏会是一堆刚上线、0 分的新片，
-     * 海报墙立刻变得不能看。`include_adult=false` 与 TMDB 自己的默认值一致，写明更明确。
-     *
-     * 复用 [list] 的 30 分钟缓存：key 里带了 `with_genres`，不同类型互不覆盖。
+     * 某个类型下的热门片：优先按当前 TMDB 数据来源语言拉取，不足时自动补齐全球同类型高热条目。
      */
     suspend fun discover(
         mediaType: String,
         genreId: Int,
         limit: Int = 14,
         force: Boolean = false
-    ): List<TmdbMeta> = list(
-        path = "/3/discover/$mediaType",
-        mediaType = mediaType,
-        limit = limit,
-        force = force,
-        extra = mapOf(
-            "with_genres" to genreId.toString(),
-            "sort_by" to "popularity.desc",
-            "vote_count.gte" to "50",
-            "include_adult" to "false"
+    ): List<TmdbMeta> {
+        val regionItems = list(
+            path = "/3/discover/$mediaType",
+            mediaType = mediaType,
+            limit = limit,
+            force = force,
+            extra = mapOf(
+                "with_genres" to genreId.toString(),
+                "sort_by" to "popularity.desc",
+                "vote_count.gte" to "5",
+                "include_adult" to "false"
+            ) + activeRegionParams()
         )
-    )
+        if (regionItems.size >= limit.coerceAtMost(4)) return regionItems
+        val globalItems = list(
+            path = "/3/discover/$mediaType",
+            mediaType = mediaType,
+            limit = limit,
+            force = force,
+            extra = mapOf(
+                "with_genres" to genreId.toString(),
+                "sort_by" to "popularity.desc",
+                "vote_count.gte" to "50",
+                "include_adult" to "false"
+            )
+        )
+        return (regionItems + globalItems)
+            .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+            .take(limit)
+    }
 
     /** 轮播点进详情时先用内存里的那份，命中就不必再等网络。 */
     fun peek(mediaType: String, tmdbId: Int): TmdbMeta? =

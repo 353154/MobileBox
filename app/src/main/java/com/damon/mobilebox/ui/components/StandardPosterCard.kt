@@ -194,25 +194,15 @@ fun StandardPosterCard(
                 .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
-            // 占位图垫底：采集源没给海报、或给的地址挂了，都不会留一块灰板。
-            // 按条目 id 稳定挑图，同一张卡不会在滚动中换图。
-            PosterPlaceholder(
+            // 源站海报为空或死链时自动尝试从 TMDB 刮削替补，仍无则展示骨架屏
+            PosterImage(
+                url = posterUrl,
+                title = title,
                 seed = movieId ?: title,
+                fallbackToTmdb = true,
+                subtitleHint = subtitle,
                 modifier = Modifier.fillMaxSize()
             )
-            if (posterUrl.isNotEmpty()) {
-                AsyncImage(
-                    model = rememberRetryableImageRequest(context, loadablePosterUrl),
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    onSuccess = {
-                        prefetchScope.launch {
-                            prefetchPosterTone(context, loadablePosterUrl, toneBandFraction)
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
 
             // 统一的精美评分角标 (绝对定位在右上角，伴随轻微前凸立体位移)
             // 纯黑底板在深色海报上会融进背景，改用高不透明度的浅底 + 深色文字与深色细描边，

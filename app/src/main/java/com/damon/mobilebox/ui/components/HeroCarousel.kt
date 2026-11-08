@@ -19,21 +19,24 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.ColorPainter
@@ -65,6 +68,7 @@ private val InkPrimaryDark = Color(0xFFEDF1F7)
 private val InkSecondaryDark = Color(0xFFA9B2C0)
 
 /** 首页 B 层一组动态字色。 */
+@Immutable
 data class HomeTextColors(val primary: Color, val secondary: Color)
 
 /**
@@ -97,6 +101,11 @@ fun homeTextColors(progress: Float, lightSurface: Boolean): HomeTextColors {
  * @param zoom 0..1 的滚动进度，供放大动画使用。**通过 lambda 传入而不是 Float**：
  *   直接传 Float 会让调用方在组合阶段读滚动位置，每滚一帧整页重组一次。
  */
+private fun TmdbMeta.heroImageUrl(): String =
+    posterUrl.takeIf { it.isNotBlank() }
+        ?.replace("/w500/", "/w780/")
+        ?: backdropUrl
+
 @Composable
 fun HeroPosterPager(
     entries: List<TmdbMeta>,
@@ -105,10 +114,11 @@ fun HeroPosterPager(
     zoom: () -> Float = { 0f }
 ) {
     if (entries.isEmpty()) return
+    // A 层海报铺满整屏高度（与详情页 A 层一致），绝不在 70% 高度处截断成黑底。
+    // 下半屏由上层 HeroBlurBackdrop 用 DstIn 渐变平滑接管成同图高斯模糊，色彩一直延续到「正在热映」与屏幕底部。
     Box(
         Modifier
-            .fillMaxWidth()
-            .height(height)
+            .fillMaxSize()
             .background(HomeBaseColor)
     ) {
         HorizontalPager(
@@ -124,41 +134,24 @@ fun HeroPosterPager(
         ) { page ->
             val entry = entries[page % entries.size]
             AsyncImage(
-                model = entry.backdropUrl.ifBlank { entry.posterUrl },
+                model = entry.heroImageUrl(),
                 contentDescription = entry.title,
                 contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
                 placeholder = ColorPainter(Color(0xFF1B2028)),
                 error = ColorPainter(Color(0xFF1B2028)),
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        // 顶部淡渐变：状态栏时间为白色，碰上浅色海报会糊成一片。
+        // 顶部极淡渐变：仅保证白色状态栏时间在亮色海报上可读。
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(150.dp)
+                .height(96.dp)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent)
-                    )
-                )
-        )
-
-        // 底部厚渐变：文案可读性靠它。最后一档用 [HomeBaseColor]（不透明），
-        // 保证模糊底图没加载出来时海报下缘也不会露出底色差。
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(height * 0.74f)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0.00f to Color.Transparent,
-                        0.32f to Color.Black.copy(alpha = 0.34f),
-                        0.66f to Color.Black.copy(alpha = 0.78f),
-                        0.88f to Color.Black.copy(alpha = 0.93f),
-                        1.00f to HomeBaseColor
+                        listOf(Color.Black.copy(alpha = 0.24f), Color.Transparent)
                     )
                 )
         )
@@ -193,14 +186,11 @@ fun HeroBlurBackdrop(
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val count = entries.size
     val current = pagerState.currentPage
-    // 静止时只画一张：邻页整块在屏幕外，白渲染等于白做两次高斯模糊。
-    val sliding by remember(pagerState) {
-        derivedStateOf { abs(pagerState.currentPageOffsetFraction) > 0.002f }
-    }
     // 平移量用整屏宽 = Pager 页宽（与 HeroHeadline 同一口径，别用容器宽）。
     val pageWidthPx = with(LocalDensity.current) {
         LocalConfiguration.current.screenWidthDp.dp.toPx()
     }
+    val pageRange = if (count > 1) (current - 1)..(current + 1) else current..current
 
     Box(
         modifier
@@ -211,42 +201,40 @@ fun HeroBlurBackdrop(
                 val h = size.height.coerceAtLeast(1f)
                 val from = (fadeFromPx / h).coerceIn(0f, 1f)
                 val to = (fadeToPx / h).coerceIn(from, 1f)
-                val decayFrom = (decayFromPx / h).coerceIn(to, 1f)
-                val decayTo = (decayToPx / h).coerceIn(decayFrom, 1f)
+                // DstIn 模式下 Color.Black 代表 alpha = 1.0（100% 保留模糊层色彩），
+                // 不再衰减回透明（否则会透出底下的深黑底色导致下半屏变黑）。
                 drawRect(
                     brush = Brush.verticalGradient(
                         0f to Color.Transparent,
                         from to Color.Transparent,
                         to to Color.Black,
-                        decayFrom to Color.Black,
-                        decayTo to Color.Black.copy(alpha = decayAlpha),
-                        1f to Color.Black.copy(alpha = decayAlpha * 0.88f)
+                        1f to Color.Black
                     ),
                     blendMode = BlendMode.DstIn
                 )
             }
     ) {
-        HeroBlurImage(
-            entry = entries[Math.floorMod(current, count)],
-            canBlur = canBlur,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationX = -pagerState.currentPageOffsetFraction * pageWidthPx
-                }
-        )
-        if (sliding && count > 1) {
-            val direction = if (pagerState.currentPageOffsetFraction >= 0f) 1 else -1
-            HeroBlurImage(
-                entry = entries[Math.floorMod(current + direction, count)],
-                canBlur = canBlur,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationX =
-                            (-pagerState.currentPageOffsetFraction + direction) * pageWidthPx
-                    }
-            )
+        // 用 key(entryIdx) 常驻当前页与左右相邻页：
+        // 1. 以条目索引作为 key，即使 pagerState 从 0 跳到 size*500 中段也绝不销毁/重建已加载好的首屏组件；
+        // 2. 滑过 50% 中点（currentPage 递增）时，每个条目留在各自 key 槽位里平滑改变位移，绝不互换闪烁；
+        // 3. 当相邻页完全处于屏外（abs(pageOffset) >= 0.999f）时将 alpha 置 0，让 GPU 在静止态跳过邻页的
+        //    68dp 高斯模糊渲染，仅保留位图在内存中预热。
+        for (page in pageRange) {
+            val entryIdx = Math.floorMod(page, count)
+            key(entryIdx) {
+                HeroBlurImage(
+                    entry = entries[entryIdx],
+                    canBlur = canBlur,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val pageOffset =
+                                (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction
+                            translationX = pageOffset * pageWidthPx
+                            alpha = if (abs(pageOffset) >= 0.999f) 0f else 1f
+                        }
+                )
+            }
         }
     }
 }
@@ -259,26 +247,39 @@ fun HeroBlurBackdrop(
  */
 @Composable
 private fun HeroBlurImage(entry: TmdbMeta, canBlur: Boolean, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val blurEffect = remember(canBlur, density) {
+        if (canBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val radiusPx = with(density) { 68.dp.toPx() }
+            if (radiusPx > 0f) BlurEffect(radiusPx, radiusPx, TileMode.Clamp) else null
+        } else null
+    }
     AsyncImage(
-        model = entry.backdropUrl.ifBlank { entry.posterUrl },
+        model = entry.heroImageUrl(),
         contentDescription = null,
         contentScale = ContentScale.Crop,
+        alignment = Alignment.Center,
         modifier = modifier
-            .graphicsLayer { alpha = if (canBlur) 1f else 0.42f }
-            .then(if (canBlur) Modifier.blur(40.dp) else Modifier)
+            .graphicsLayer {
+                // 仅纵向适度放大 1.28 倍以避开电影海报最底部的黑色演职员字条；
+                // 横向保持 1.0f，避免横向溢出越过 pageWidthPx 边界在翻页时与邻页产生重叠闪烁。
+                // 使用 graphicsLayer.renderEffect = BlurEffect(...) 替代 Modifier.blur()，合并渲染层。
+                scaleX = 1.0f
+                scaleY = 1.28f
+                alpha = if (canBlur) 1f else 0.78f
+                renderEffect = blurEffect
+            }
     )
 }
 
 /**
- * A 层之三：整屏压暗。
+ * A 层之三：整屏轻柔氛围衬底。
  *
- * 上半段（海报区）压到 0.86，保证白色片名 / 简介可读；越过海报下缘后回落到 0.56，
- * **让模糊底图透出来**（用户明确不要「纯黑背景」）。
- * 用一整条连续渐变而不是拼接两块，避免在 heroHeight 处出现横向硬边。
+ * 仅加极薄一层柔光暗度（0.14 ~ 0.24），保证白字清晰可读的同时，
+ * 让大海报的高斯模糊主色调鲜明地延续到「正在热映」下方。
  */
 @Composable
 fun HomeScrim(heroFraction: Float, modifier: Modifier = Modifier) {
-    // 渐变按屏高取比例，关键停靠点都换算成「hero 高度的几倍」，屏幕高矮都不会错位。
     Box(
         modifier
             .fillMaxSize()
@@ -287,16 +288,11 @@ fun HomeScrim(heroFraction: Float, modifier: Modifier = Modifier) {
                 drawRect(
                     Brush.verticalGradient(
                         0.00f to Color.Transparent,
-                        // 0.38 个 hero 高度以内完全不动图
-                        (heroFraction * 0.38f) to Color.Transparent,
-                        (heroFraction * 0.62f) to Color.Black.copy(alpha = 0.30f),
-                        // 片名所在位置：压得最狠
-                        (heroFraction * 0.80f) to Color.Black.copy(alpha = 0.62f),
-                        // 海报下缘
-                        heroFraction to Color.Black.copy(alpha = 0.86f),
-                        // 横滑榜单区域：回落，露出（已衰减的）模糊纹理
-                        (heroFraction * 1.30f) to Color.Black.copy(alpha = 0.50f),
-                        1.00f to Color.Black.copy(alpha = 0.46f)
+                        (heroFraction * 0.50f) to Color.Transparent,
+                        (heroFraction * 0.70f) to Color.Black.copy(alpha = 0.14f),
+                        (heroFraction * 0.88f) to Color.Black.copy(alpha = 0.22f),
+                        heroFraction to Color.Black.copy(alpha = 0.24f),
+                        1.00f to Color.Black.copy(alpha = 0.22f)
                     )
                 )
             }
@@ -326,40 +322,31 @@ fun HeroHeadline(
 ) {
     if (entries.isEmpty()) return
     val count = entries.size
-    // 只在真的滑动时才多渲染一块「邻页」：静止时它整块在屏幕外，
-    // 白渲染一块的代价是白白多下一次 logo。
-    val sliding by remember(pagerState) {
-        derivedStateOf { abs(pagerState.currentPageOffsetFraction) > 0.002f }
-    }
-    val direction by remember(pagerState) {
-        derivedStateOf { if (pagerState.currentPageOffsetFraction >= 0f) 1 else -1 }
-    }
     val currentPage = pagerState.currentPage
     // 平移量必须用**整屏宽**（Pager 的页宽），不能用文案区的宽度：
     // 文案区左右各留了 20dp，按它算会让邻页提前 40dp 冒头，和海报错位。
     val screenWidthPx = with(LocalDensity.current) {
         LocalConfiguration.current.screenWidthDp.dp.toPx()
     }
+    val pageRange = if (count > 1) (currentPage - 1)..(currentPage + 1) else currentPage..currentPage
 
     Column(modifier = modifier.graphicsLayer { alpha = fadeAlpha().coerceIn(0f, 1f) }) {
-        Box(Modifier.fillMaxWidth()) {
-            HeadlineBody(
-                entry = entries[Math.floorMod(currentPage, count)],
-                modifier = Modifier.graphicsLayer {
-                    translationX = -pagerState.currentPageOffsetFraction * screenWidthPx
-                }
-            )
-            if (sliding) {
-                // matchParentSize：让当前页决定整块高度，邻页在这块里底部对齐，
-                // 否则两页文案行数不同会让整块高度来回抖（底部对齐 → 顶边上下颤）。
-                Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomStart) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+            // 与 HeroBlurBackdrop 一致：用 key(entryIdx) 预驻当前页与左右相邻页，
+            // 避免滑过 50% 中点时两个 HeadlineBody 槽位互换 entry 导致 HeroTitle 的 ready 重置闪烁！
+            for (page in pageRange) {
+                val entryIdx = Math.floorMod(page, count)
+                key(entryIdx) {
                     HeadlineBody(
-                        entry = entries[Math.floorMod(currentPage + direction, count)],
-                        modifier = Modifier.graphicsLayer {
-                            // 下一张从右边进、上一张从左边进，正好接在当前页的另一侧。
-                            translationX =
-                                (-pagerState.currentPageOffsetFraction + direction) * screenWidthPx
-                        }
+                        entry = entries[entryIdx],
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val pageOffset =
+                                    (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction
+                                translationX = pageOffset * screenWidthPx
+                                alpha = if (abs(pageOffset) >= 0.999f) 0f else 1f
+                            }
                     )
                 }
             }

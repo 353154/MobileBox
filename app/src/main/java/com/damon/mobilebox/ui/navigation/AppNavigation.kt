@@ -1,18 +1,29 @@
 package com.damon.mobilebox.ui.navigation
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -20,9 +31,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
+import com.damon.mobilebox.data.watch.WatchStore
+import com.damon.mobilebox.ui.components.ModernToastMessage
 import com.damon.mobilebox.ui.components.SharedPosterTransition
+import kotlinx.coroutines.delay
 import com.damon.mobilebox.ui.detail.MovieDetailScreen
 import com.damon.mobilebox.ui.main.AnimatedMainScreen
+import com.damon.mobilebox.ui.main.TmdbSectionScreen
 import com.damon.mobilebox.ui.person.PersonTimelineScreen
 import com.damon.mobilebox.ui.player.PipController
 import com.damon.mobilebox.ui.profile.WatchListScreen
@@ -45,6 +60,14 @@ fun AppNavigation(themeManager: ThemeManager) {
     // 会被移出组合，只靠 Pager 自身的 rememberSaveable 恢复会丢，返回后落回第 0 页。
     // 放在这里（AppNavigation 不随导航销毁）就能稳定回到原 Tab。
     var mainPage by rememberSaveable { mutableIntStateOf(0) }
+    var navToastMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(navToastMessage) {
+        if (navToastMessage != null) {
+            delay(2000)
+            navToastMessage = null
+        }
+    }
 
     // 上报当前可见路由给画中画控制器：转场期间播放器实例还在，但用户眼前可能已经是别的页面
     val currentEntry by navController.currentBackStackEntryAsState()
@@ -52,8 +75,9 @@ fun AppNavigation(themeManager: ThemeManager) {
         PipController.visibleRoute = currentEntry?.destination?.route
     }
 
-    SharedTransitionLayout {
-        NavHost(
+    Box(modifier = Modifier.fillMaxSize()) {
+        SharedTransitionLayout {
+            NavHost(
             navController = navController,
             startDestination = "home",
             // 与 sharedBounds 的 boundsTransform 同为 280ms：NavHost 的 AnimatedVisibility
@@ -85,9 +109,43 @@ fun AppNavigation(themeManager: ThemeManager) {
                             "detail/tmdb/${meta.mediaType}/${meta.tmdbId}?title=$encodedTitle&poster=$encodedPoster"
                         )
                     },
+                    onNavigateToTmdbSection = { sectionKey, sectionTitle ->
+                        val encodedTitle = try { URLEncoder.encode(sectionTitle, "UTF-8") } catch (_: Exception) { "" }
+                        navController.navigate("tmdb_section/$sectionKey?title=$encodedTitle")
+                    },
+                    onNavigateToPerson = { personId, personName ->
+                        val encodedName = try { URLEncoder.encode(personName, "UTF-8") } catch (_: Exception) { "" }
+                        navController.navigate("person/$personId?name=$encodedName")
+                    },
                     onNavigateToSearch = { navController.navigate("search") },
                     onNavigateToWatchList = { type ->
                         navController.navigate("watchlist/${type.name}")
+                    }
+                )
+            }
+            composable(
+                route = "tmdb_section/{sectionKey}?title={title}",
+                arguments = listOf(
+                    navArgument("sectionKey") { type = NavType.StringType },
+                    navArgument("title") { type = NavType.StringType; defaultValue = "" }
+                )
+            ) { backStackEntry ->
+                val sectionKey = backStackEntry.arguments?.getString("sectionKey").orEmpty()
+                val rawTitle = backStackEntry.arguments?.getString("title").orEmpty()
+                val sectionTitle = try { URLDecoder.decode(rawTitle, "UTF-8") } catch (_: Exception) { rawTitle }
+                TmdbSectionScreen(
+                    sectionKey = sectionKey,
+                    sectionTitle = sectionTitle,
+                    onEntryClick = { meta ->
+                        val encodedTitle = try { URLEncoder.encode(meta.title, "UTF-8") } catch (_: Exception) { "" }
+                        val encodedPoster = try { URLEncoder.encode(meta.posterUrl, "UTF-8") } catch (_: Exception) { "" }
+                        navController.navigate(
+                            "detail/tmdb/${meta.mediaType}/${meta.tmdbId}?title=$encodedTitle&poster=$encodedPoster"
+                        )
+                    },
+                    onPersonClick = { personId, personName ->
+                        val encodedName = try { URLEncoder.encode(personName, "UTF-8") } catch (_: Exception) { "" }
+                        navController.navigate("person/$personId?name=$encodedName")
                     }
                 )
             }
@@ -100,8 +158,16 @@ fun AppNavigation(themeManager: ThemeManager) {
                         val encodedPoster = try { URLEncoder.encode(hit.detail.posterUrl, "UTF-8") } catch (_: Exception) { "" }
                         navController.navigate("detail/${hit.detail.id.trim()}?title=$encodedTitle&poster=$encodedPoster")
                     },
+                    onTmdbClick = { meta ->
+                        val encodedTitle = try { URLEncoder.encode(meta.title, "UTF-8") } catch (_: Exception) { "" }
+                        val encodedPoster = try { URLEncoder.encode(meta.posterUrl, "UTF-8") } catch (_: Exception) { "" }
+                        navController.navigate(
+                            "detail/tmdb/${meta.mediaType}/${meta.tmdbId}?title=$encodedTitle&poster=$encodedPoster"
+                        )
+                    },
                     sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@composable
+                    animatedVisibilityScope = this@composable,
+                    onShowToast = { navToastMessage = it }
                 )
             }
             composable(
@@ -138,6 +204,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                 val effectiveDetail = selectedDetail?.takeIf { it.id.trim() == movieId }
                     ?: TvBoxRepository.realVodList.value.find { it.id.trim() == movieId }
                     ?: TvBoxRepository.categoryVodList.value.find { it.id.trim() == movieId }
+                    ?: WatchStore.getCachedDetail(movieId, routeTitle)
 
                 MovieDetailScreen(
                     movieId = movieId,
@@ -149,6 +216,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                     sharedTransitionScope = this@SharedTransitionLayout,
                     animatedVisibilityScope = this@composable,
                     onBack = { navController.popBackStack() },
+                    onShowToast = { navToastMessage = it },
                     onPersonClick = { personId, personName ->
                         val encodedName = try { URLEncoder.encode(personName, "UTF-8") } catch (_: Exception) { "" }
                         navController.navigate("person/$personId?name=$encodedName")
@@ -196,6 +264,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                     sharedTransitionScope = this@SharedTransitionLayout,
                     animatedVisibilityScope = this@composable,
                     onBack = { navController.popBackStack() },
+                    onShowToast = { navToastMessage = it },
                     onPersonClick = { personId, personName ->
                         val encodedName = try { URLEncoder.encode(personName, "UTF-8") } catch (_: Exception) { "" }
                         navController.navigate("person/$personId?name=$encodedName")
@@ -262,6 +331,20 @@ fun AppNavigation(themeManager: ThemeManager) {
                         )
                     }
                 )
+            }
+        }
+        }
+
+        AnimatedVisibility(
+            visible = navToastMessage != null,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 36.dp)
+        ) {
+            navToastMessage?.let { msg ->
+                ModernToastMessage(message = msg)
             }
         }
     }

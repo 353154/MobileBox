@@ -1,5 +1,6 @@
 package com.damon.mobilebox.data.tmdb
 
+import androidx.compose.runtime.Immutable
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -44,6 +45,7 @@ object TmdbImage {
 
 internal data class TmdbSearchResponse(
     val page: Int = 1,
+    @SerializedName("total_pages") val totalPages: Int = 1,
     val results: List<TmdbSearchItem>? = null
 )
 
@@ -61,13 +63,17 @@ internal data class TmdbSearchItem(
     @SerializedName("poster_path") val posterPath: String? = null,
     @SerializedName("backdrop_path") val backdropPath: String? = null,
     val overview: String? = null,
-    @SerializedName("media_type") val mediaType: String? = null
+    @SerializedName("media_type") val mediaType: String? = null,
+    @SerializedName("genre_ids") val genreIds: List<Int>? = null
 ) {
     val displayTitle: String
         get() = title ?: name ?: original_title ?: original_name.orEmpty()
 
     val yearText: String
         get() = (release_date ?: first_air_date).orEmpty().take(4)
+
+    val dateText: String
+        get() = (release_date ?: first_air_date).orEmpty().trim()
 }
 
 // ---------------- 详情 ----------------
@@ -181,11 +187,44 @@ object TmdbGenreZh {
         "Western" to "西部"
     )
 
+    private val ID_MAP = mapOf(
+        28 to "动作",
+        12 to "冒险",
+        16 to "动画",
+        35 to "喜剧",
+        80 to "犯罪",
+        99 to "纪录片",
+        18 to "剧情",
+        10751 to "家庭",
+        14 to "奇幻",
+        36 to "历史",
+        27 to "恐怖",
+        10402 to "音乐",
+        9648 to "悬疑",
+        10749 to "爱情",
+        878 to "科幻",
+        10770 to "电视电影",
+        53 to "惊悚",
+        10752 to "战争",
+        37 to "西部",
+        10759 to "动作冒险",
+        10762 to "儿童",
+        10763 to "新闻",
+        10764 to "真人秀",
+        10765 to "科幻奇幻",
+        10766 to "肥皂剧",
+        10767 to "脱口秀",
+        10768 to "战争政治"
+    )
+
     fun of(name: String?): String {
         val n = name?.trim().orEmpty()
         if (n.isEmpty()) return ""
         return MAP[n] ?: n
     }
+
+    fun fromIds(ids: List<Int>?): List<String> =
+        ids.orEmpty().mapNotNull { ID_MAP[it] }.distinct()
 }
 
 // ---------------- 对外模型 ----------------
@@ -195,6 +234,7 @@ object TmdbGenreZh {
  *
  * 只保留 UI 真正消费的字段：多余字段会让 500 条缓存膨胀到几 MB，冷启动读文件变慢。
  */
+@Immutable
 data class TmdbMeta(
     val tmdbId: Int = 0,
     /** movie / tv */
@@ -204,6 +244,8 @@ data class TmdbMeta(
     val voteAverage: Double = 0.0,
     val voteCount: Int = 0,
     val year: String = "",
+    /** 完整上映/首播日期（如 2022-01-01），榜单展开页三列网格展示用。 */
+    val releaseDate: String = "",
     val genres: List<String> = emptyList(),
     val posterUrl: String = "",
     val backdropUrl: String = "",
@@ -220,7 +262,73 @@ data class TmdbMeta(
     val updatedAt: Long = 0L
 )
 
+/**
+ * 首页与榜单展开页的「TMDB 数据来源语言 / 地区」枚举。
+ * 默认值为 [FOLLOW]（跟随系统语言），可在「设置 -> 影视数据源 -> TMDB 数据来源语言」中全局切换，
+ * 也可在各个展开页右上角筛选器中单独切换。
+ */
+enum class TmdbRegionFilter(val label: String, val settingsTitle: String = label) {
+    FOLLOW("跟随语言", "跟随系统语言"),
+    ZH("中文"),
+    WEST("欧美"),
+    UK("英剧"),
+    TW("台剧"),
+    HK("港剧"),
+    JA("日文"),
+    KO("韩文"),
+    TH("泰文");
+
+    /** 将 [FOLLOW] 解析为实际生效的具体语言/地区。 */
+    fun resolve(globalSetting: TmdbRegionFilter = FOLLOW): TmdbRegionFilter {
+        val target = if (this == FOLLOW) globalSetting else this
+        return if (target == FOLLOW) fromSystemLocale() else target
+    }
+
+    /** 转换为 TMDB discover 接口支持的语种/原产国过滤参数。 */
+    fun queryParams(globalSetting: TmdbRegionFilter = FOLLOW): Map<String, String> =
+        when (resolve(globalSetting)) {
+            FOLLOW, ZH -> mapOf("with_original_language" to "zh")
+            WEST -> mapOf("with_origin_country" to "US|CA|FR|DE|ES|IT")
+            UK -> mapOf("with_origin_country" to "GB")
+            TW -> mapOf("with_origin_country" to "TW")
+            HK -> mapOf("with_origin_country" to "HK")
+            JA -> mapOf("with_original_language" to "ja")
+            KO -> mapOf("with_original_language" to "ko")
+            TH -> mapOf("with_original_language" to "th")
+        }
+
+    companion object {
+        fun fromSystemLocale(): TmdbRegionFilter {
+            val locale = java.util.Locale.getDefault()
+            val lang = locale.language.lowercase()
+            val country = locale.country.uppercase()
+            return when {
+                lang == "zh" && country == "TW" -> TW
+                lang == "zh" && (country == "HK" || country == "MO") -> HK
+                lang == "zh" -> ZH
+                lang == "ja" -> JA
+                lang == "ko" -> KO
+                lang == "th" -> TH
+                lang == "en" && country == "GB" -> UK
+                else -> WEST
+            }
+        }
+    }
+}
+
+/**
+ * 分类浏览展开页右上角「排序」筛选项（严格对应参考截图的 5 个选项）。
+ */
+enum class TmdbSortOption(val label: String, val sortBy: String) {
+    VOTE_COUNT_DESC("评价人数从高到低", "vote_count.desc"),
+    VOTE_AVERAGE_DESC("评分从高到低", "vote_average.desc"),
+    DATE_ASC("日期从旧到新", "primary_release_date.asc"),
+    DATE_DESC("日期从新到旧", "primary_release_date.desc"),
+    POPULARITY_DESC("热度从高到低", "popularity.desc")
+}
+
 /** 演职人员一条：姓名 + 身份/角色 + 头像（TMDB 没有头像时为空串，UI 用姓名首字兜底）。 */
+@Immutable
 data class TmdbPerson(
     val name: String = "",
     val role: String = "",
@@ -232,9 +340,18 @@ data class TmdbPerson(
     val personId: Int = 0
 )
 
+/** 分页加载结果包装，用于展开页（查看更多）无限滚动加载。 */
+@Immutable
+data class TmdbPageResult<T>(
+    val items: List<T>,
+    val hasMore: Boolean
+)
+
 // ---------------- 人物 / 作品年表 ----------------
 
 internal data class TmdbPersonSearchResponse(
+    val page: Int = 1,
+    @SerializedName("total_pages") val totalPages: Int = 1,
     val results: List<TmdbPersonSearchItem>? = null
 )
 
@@ -242,6 +359,7 @@ internal data class TmdbPersonSearchItem(
     val id: Int = 0,
     val name: String? = null,
     val popularity: Double? = null,
+    @SerializedName("profile_path") val profilePath: String? = null,
     @SerializedName("known_for_department") val department: String? = null
 )
 
@@ -293,6 +411,7 @@ internal data class TmdbExternalIds(
 )
 
 /** 时间轴一条作品：一部片既演又导时合并成一条，身份全部收进 [roles]。 */
+@Immutable
 data class TmdbPersonWork(
     val tmdbId: Int = 0,
     /** movie / tv：点进详情时直接沿用首页轮播那条 TMDB 路由。 */
@@ -316,6 +435,7 @@ data class TmdbPersonWork(
 }
 
 /** 演员页首帧所需的全部信息。进程内缓存，不落盘（作品年表会随 TMDB 更新）。 */
+@Immutable
 data class TmdbPersonProfile(
     val personId: Int = 0,
     val name: String = "",
@@ -360,6 +480,7 @@ object TmdbJobNames {
 // ---------------- 详情页：相关作品 / 分集剧照 ----------------
 
 /** 详情页「相关作品」横滑卡片一条。点进去复用 `detail/tmdb/{type}/{id}` 路由。 */
+@Immutable
 data class TmdbRelatedWork(
     val tmdbId: Int = 0,
     /** movie / tv，跟随被推荐的那部片的类型（recommendations 响应不带 media_type）。 */
@@ -372,6 +493,7 @@ data class TmdbRelatedWork(
 )
 
 /** 一集的 TMDB 补充资料。`episodeId` 是**采集站集号**（1-based 尽力映射），不是 TMDB 季内编号。 */
+@Immutable
 data class TmdbEpisodeInfo(
     val episodeId: Int = 0,
     val name: String = "",

@@ -8,6 +8,9 @@ import com.damon.mobilebox.data.watch.PlaybackSettings
 import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.data.watch.WebDavConfig
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * MobileBox 全局 Application
@@ -32,6 +35,10 @@ class MobileBoxApp : Application() {
         SearchHistoryStore.init(this)
         // TMDB 刮削：本地缓存要在详情页首次请求前就绪（凭据由 local.properties 注入 BuildConfig）
         TmdbRepository.init(this)
+        // TVBox 数据源：在 Application 级提前启动 IO 异步恢复，保证首屏组合前数据已在内存就绪
+        CoroutineScope(Dispatchers.IO).launch {
+            com.damon.mobilebox.data.tvbox.TvBoxRepository.initFromCache(this@MobileBoxApp)
+        }
         Log.i(TAG, "MobileBoxApp 初始化成功，Hilt 依赖注入容器已就绪")
     }
 }

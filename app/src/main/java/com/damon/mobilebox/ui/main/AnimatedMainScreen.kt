@@ -29,13 +29,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
@@ -103,6 +106,7 @@ import com.damon.mobilebox.ui.category.SourceCategoryScreen
 import com.damon.mobilebox.ui.category.TmdbCategoryScreen
 import com.damon.mobilebox.ui.profile.ProfileScreen
 import com.damon.mobilebox.ui.profile.WatchListType
+import com.damon.mobilebox.ui.search.SearchScreen
 import com.damon.mobilebox.ui.player.PlayerDetailScreen
 import com.damon.mobilebox.ui.player.MobileVideoPlayer
 import com.damon.mobilebox.ui.player.VideoDetailData
@@ -119,6 +123,7 @@ import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.damon.mobilebox.data.tmdb.TmdbMeta
+import com.damon.mobilebox.data.tmdb.TmdbRegionFilter
 
 /** 直播的一次观看会话：首帧落地才开，换台 / 关闭播放时结算墙上时长。 */
 private class LiveWatchSession {
@@ -136,10 +141,13 @@ fun AnimatedMainScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onNavigateToDetail: (VideoDetailData) -> Unit = {},
     onNavigateToTmdbDetail: (TmdbMeta) -> Unit = {},
+    onNavigateToTmdbSection: (String, String) -> Unit = { _, _ -> },
+    onNavigateToPerson: (Int, String) -> Unit = { _, _ -> },
     onNavigateToSearch: () -> Unit = {},
     onNavigateToWatchList: (WatchListType) -> Unit = {}
 ) {
-    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { 5 })
+    val safeInitialPage = initialPage.coerceIn(0, 3)
+    val pagerState = rememberPagerState(initialPage = safeInitialPage, pageCount = { 4 })
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -149,7 +157,7 @@ fun AnimatedMainScreen(
     val homeScrollState = rememberScrollState()
     val homeHeroHeightPx = with(LocalDensity.current) {
         (LocalConfiguration.current.screenHeightDp.dp * HERO_SCREEN_FRACTION)
-            .coerceIn(420.dp, 700.dp)
+            .coerceIn(480.dp, 780.dp)
             .toPx()
     }
 
@@ -157,7 +165,7 @@ fun AnimatedMainScreen(
     // saveable 恢复并不总能命中，实测会落回第 0 页（首页）。这里以上层保存的 Tab 为准
     // 显式对齐一次，保证「在哪个 Tab 进详情，就回到哪个 Tab」。
     LaunchedEffect(Unit) {
-        if (pagerState.currentPage != initialPage) pagerState.scrollToPage(initialPage)
+        if (pagerState.currentPage != safeInitialPage) pagerState.scrollToPage(safeInitialPage)
     }
     // 反向同步：用户点底部导航切 Tab 时，把当前页写给上层保存。
     LaunchedEffect(pagerState) {
@@ -167,6 +175,10 @@ fun AnimatedMainScreen(
     // 当前激活的 TVBox 站点状态 (从 TvBoxRepository 实时订阅与响应)
     val selectedSite by TvBoxRepository.selectedSite.collectAsState()
     var showSourceDialog by remember { mutableStateOf(false) }
+    var showTmdbKeyDialog by remember { mutableStateOf(false) }
+    var showTmdbKeyGuideDialog by remember { mutableStateOf(false) }
+    var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
+    var searchFocusTrigger by remember { mutableIntStateOf(0) }
 
     // 首页（第 1 页）现在是纯 TMDB 内容：轮播 / 榜单的加载与下拉刷新全部由
     // TmdbHomeContent 自己持有，这里不保存任何首页状态，也不再渲染顶部栏。
@@ -191,14 +203,7 @@ fun AnimatedMainScreen(
         }
     }
 
-    val themeState by themeManager.appThemeStateFlow.collectAsState()
-    val parallaxAngles = rememberParallaxAngles(enabled = themeState.parallaxEnabled)
-
-    CompositionLocalProvider(
-        LocalParallaxAngles provides parallaxAngles,
-        LocalParallaxEnabled provides themeState.parallaxEnabled
-    ) {
-        ModernBackgroundContainer {
+    ModernBackgroundContainer {
             when {
                 currentPlayingEpisode != null -> {
                     BackHandler {
@@ -226,6 +231,19 @@ fun AnimatedMainScreen(
                                 currentPlayingEpisode = Pair(selectedMovieDetail!!, episode)
                             },
                             onShowToast = { toastMessage = it }
+                        )
+                    }
+                }
+                showSettingsScreen -> {
+                    BackHandler {
+                        showSettingsScreen = false
+                    }
+                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                        ModernSettingsScreen(
+                            themeManager = themeManager,
+                            selectedSite = selectedSite,
+                            onOpenSourceDialog = { showSourceDialog = true },
+                            onBack = { showSettingsScreen = false }
                         )
                     }
                 }
@@ -262,6 +280,10 @@ fun AnimatedMainScreen(
                         HorizontalPager(
                             state = pagerState,
                             userScrollEnabled = false,
+                            // 保持底部 4 个主 Tab 常驻组合树：切到「我的 / 搜索 / 直播」再切回「主页」时，
+                            // 首页滚动位置（homeScrollState 及各横滑行 LazyRow 状态）与已解码的海报位图 100% 保持，
+                            // 绝不销毁重建或出现图片空白重刷。
+                            beyondViewportPageCount = 3,
                             // 不再统一 padding(bottom)：首页必须铺到导航栏底下才有沉浸感
                             // （导航栏透明时透出的就是海报下方的模糊延续）。
                             // 其它页在下面的 else 分支里自己让出这段高度，观感与之前一致。
@@ -274,7 +296,10 @@ fun AnimatedMainScreen(
                                     TmdbHomeContent(
                                         onEntryClick = { meta -> onNavigateToTmdbDetail(meta) },
                                         scrollState = homeScrollState,
-                                        bottomInset = bottomBarInset
+                                        bottomInset = bottomBarInset,
+                                        onOpenSection = onNavigateToTmdbSection,
+                                        onPersonClick = onNavigateToPerson,
+                                        onOpenTmdbKeyDialog = { showTmdbKeyDialog = true }
                                     )
                                 }
                             } else {
@@ -284,37 +309,22 @@ fun AnimatedMainScreen(
                                         .padding(bottom = bottomBarInset)
                                 ) {
                                     when (page) {
-                                        1 -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                                            // 分类页：默认走采集源版（行 = 数据源真实分类，
-                                            // 左上角标题可切换数据源）。TMDB 版与旧网格版都还在，
-                                            // 翻下面的 CategoryVariant 即可切回。
-                                            when (CategoryVariant) {
-                                                0 -> SourceCategoryScreen(
-                                                    onMovieClick = { detail ->
-                                                        TvBoxRepository.selectedDetail = detail
-                                                        onNavigateToDetail(detail)
-                                                    },
-                                                    onSearchClick = onNavigateToSearch,
-                                                    onConfigureSource = { showSourceDialog = true },
-                                                    onShowToast = { toastMessage = it }
-                                                )
-                                                1 -> TmdbCategoryScreen(
-                                                    onEntryClick = { meta ->
-                                                        onNavigateToTmdbDetail(meta)
-                                                    },
-                                                    onSearchClick = onNavigateToSearch
-                                                )
-                                                else -> CategoryScreen(
-                                                    onMovieClick = { detail ->
-                                                        TvBoxRepository.selectedDetail = detail
-                                                        onNavigateToDetail(detail)
-                                                    },
-                                                    onShowToast = { toastMessage = it },
-                                                    onSearchClick = onNavigateToSearch,
-                                                    sharedTransitionScope = sharedTransitionScope,
-                                                    animatedVisibilityScope = animatedVisibilityScope
-                                                )
-                                            }
+                                        1 -> Box(Modifier.fillMaxSize()) {
+                                            SearchScreen(
+                                                onMovieClick = { hit ->
+                                                    TvBoxRepository.selectedDetail = hit.detail
+                                                    onNavigateToDetail(hit.detail)
+                                                },
+                                                onTmdbClick = { meta ->
+                                                    onNavigateToTmdbDetail(meta)
+                                                },
+                                                sharedTransitionScope = sharedTransitionScope,
+                                                animatedVisibilityScope = animatedVisibilityScope,
+                                                showBackButton = false,
+                                                autoFocusTrigger = searchFocusTrigger,
+                                                onConfigureSource = { showSourceDialog = true },
+                                                onShowToast = { toastMessage = it }
+                                            )
                                         }
                                         2 -> Box(Modifier.fillMaxSize().let { if (!isMainLandscape) it.statusBarsPadding() else it }) {
                                             LiveScreenContent(
@@ -323,14 +333,10 @@ fun AnimatedMainScreen(
                                             )
                                         }
                                         3 -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                                            ModernSettingsScreen(
-                                                themeManager = themeManager,
-                                                selectedSite = selectedSite,
-                                                onOpenSourceDialog = { showSourceDialog = true }
+                                            ProfileScreen(
+                                                onOpenList = onNavigateToWatchList,
+                                                onOpenSettings = { showSettingsScreen = true }
                                             )
-                                        }
-                                        4 -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                                            ProfileScreen(onOpenList = onNavigateToWatchList)
                                         }
                                     }
                                 }
@@ -354,7 +360,6 @@ fun AnimatedMainScreen(
             }
         }
     }
-}
 
     // TVBox 真实订阅与源配置弹窗
     if (showSourceDialog) {
@@ -362,6 +367,24 @@ fun AnimatedMainScreen(
             onDismiss = { showSourceDialog = false },
             onShowToast = { toastMessage = it }
         )
+    }
+
+    if (showTmdbKeyDialog) {
+        val playPrefs by PlaybackSettings.prefsFlow.collectAsState()
+        TmdbApiKeyConfigDialog(
+            initialKey = playPrefs.customTmdbKey,
+            hasBuiltInDefault = com.damon.mobilebox.data.tmdb.TmdbRepository.hasBuiltInKey(),
+            onDismiss = { showTmdbKeyDialog = false },
+            onOpenGuide = { showTmdbKeyGuideDialog = true },
+            onSave = { newKey ->
+                PlaybackSettings.setCustomTmdbKey(newKey)
+                showTmdbKeyDialog = false
+            }
+        )
+    }
+
+    if (showTmdbKeyGuideDialog) {
+        TmdbKeyGuideDialog(onDismiss = { showTmdbKeyGuideDialog = false })
     }
 }
 
@@ -877,7 +900,8 @@ private fun LiveChannelCard(
 fun ModernSettingsScreen(
     themeManager: ThemeManager,
     selectedSite: TvBoxSite?,
-    onOpenSourceDialog: () -> Unit
+    onOpenSourceDialog: () -> Unit,
+    onBack: (() -> Unit)? = null
 ) {
     val coroutineScope = rememberCoroutineScope()
     val themeState by themeManager.appThemeStateFlow.collectAsState()
@@ -890,14 +914,18 @@ fun ModernSettingsScreen(
     val savedSubscriptionUrl by TvBoxRepository.savedSubscriptionUrl.collectAsState()
     var showThemeDialog by remember { mutableStateOf(false) }
     var showColorDialog by remember { mutableStateOf(false) }
+    var showTmdbLangDialog by remember { mutableStateOf(false) }
+    var showTmdbKeyDialog by remember { mutableStateOf(false) }
+    var showTmdbKeyGuideDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showWebDavDialog by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
         // 数据源订阅管理分组
         item {
             SettingSectionHeader("影视数据源")
@@ -939,6 +967,131 @@ fun ModernSettingsScreen(
                                 fontSize = 12.sp
                             )
                         }
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.background,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+
+                    val tmdbLang = playPrefs.tmdbLanguage
+                    val resolvedLangLabel = remember(tmdbLang) { tmdbLang.resolve().label }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showTmdbLangDialog = true }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SettingLeadingIcon(Icons.Default.Language)
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "TMDB 数据来源语言",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (tmdbLang == TmdbRegionFilter.FOLLOW) {
+                                    "跟随系统语言 (当前: $resolvedLangLabel)"
+                                } else {
+                                    "当前: ${tmdbLang.settingsTitle}"
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.background,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+
+                    val customTmdbKey = playPrefs.customTmdbKey
+                    val hasBuiltInKey = remember { com.damon.mobilebox.data.tmdb.TmdbRepository.hasBuiltInKey() }
+                    val maskedCustomKey = remember(customTmdbKey) {
+                        val trimmed = customTmdbKey.trim()
+                        when {
+                            trimmed.isEmpty() -> ""
+                            trimmed.length <= 8 -> "${trimmed.take(2)}***${trimmed.takeLast(2)}"
+                            else -> "${trimmed.take(4)}••••${trimmed.takeLast(4)}"
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showTmdbKeyDialog = true }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SettingLeadingIcon(Icons.Default.Key)
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "TMDB API 密钥配置",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = when {
+                                    customTmdbKey.isNotBlank() ->
+                                        "当前: 优先使用自定义 Key ($maskedCustomKey)"
+                                    hasBuiltInKey ->
+                                        "未填写 · 当前使用内置默认 Key"
+                                    else ->
+                                        "未配置 · 点击填入自定义 TMDB Key"
+                                },
+                                color = if (customTmdbKey.isNotBlank()) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                fontSize = 12.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { showTmdbKeyGuideDialog = true }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.HelpOutline,
+                                    contentDescription = "如何获取 TMDB Key",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "如何获取",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = null,
@@ -1191,6 +1344,7 @@ fun ModernSettingsScreen(
                 }
             }
         }
+        }
     }
 
     // 主题模式单选对话框 (完全按照用户提供代码规范)
@@ -1259,6 +1413,77 @@ fun ModernSettingsScreen(
     // WebDAV 云端同步：配置与上传 / 下载 / 双向同步
     if (showWebDavDialog) {
         WebDavSyncDialog(onDismiss = { showWebDavDialog = false })
+    }
+
+    // TMDB 首页数据来源语言选择对话框
+    if (showTmdbLangDialog) {
+        StandardDialog(onDismissRequest = { showTmdbLangDialog = false }) {
+            Text(
+                text = "TMDB 数据来源语言",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Column {
+                TmdbRegionFilter.entries.forEach { langOpt ->
+                    val selected = langOpt == playPrefs.tmdbLanguage
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                PlaybackSettings.setTmdbLanguage(langOpt)
+                                showTmdbLangDialog = false
+                            }
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = if (langOpt == TmdbRegionFilter.FOLLOW) {
+                                "${langOpt.settingsTitle} (${langOpt.resolve().label})"
+                            } else {
+                                langOpt.settingsTitle
+                            },
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            fontSize = 15.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
+            Row(modifier = Modifier.align(Alignment.End)) {
+                TextButton(onClick = { showTmdbLangDialog = false }) {
+                    Text("取消", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+
+    // TMDB API Key 自定义配置对话框（优先使用用户填入的 Key，未填时回退到编译期默认 Key）
+    if (showTmdbKeyDialog) {
+        TmdbApiKeyConfigDialog(
+            initialKey = playPrefs.customTmdbKey,
+            hasBuiltInDefault = com.damon.mobilebox.data.tmdb.TmdbRepository.hasBuiltInKey(),
+            onDismiss = { showTmdbKeyDialog = false },
+            onOpenGuide = { showTmdbKeyGuideDialog = true },
+            onSave = { newKey ->
+                PlaybackSettings.setCustomTmdbKey(newKey)
+                showTmdbKeyDialog = false
+            }
+        )
+    }
+
+    // 为什么要配置 TMDB Key & 如何获取 Key 说明与官网跳转弹窗
+    if (showTmdbKeyGuideDialog) {
+        TmdbKeyGuideDialog(
+            onDismiss = { showTmdbKeyGuideDialog = false }
+        )
     }
 }
 
@@ -1470,6 +1695,238 @@ fun AboutAppDialog(onDismiss: () -> Unit) {
     }
 }
 
+/**
+ * TMDB API 密钥配置弹窗：
+ * 优先使用用户填入的 Key（同时兼容 v3 32位 API Key 与 v4 `eyJ...` 读访问令牌），
+ * 未填写时自动回退到编译期配置的默认 Key。
+ */
+@Composable
+fun TmdbApiKeyConfigDialog(
+    initialKey: String,
+    hasBuiltInDefault: Boolean,
+    onDismiss: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var inputKey by remember(initialKey) { mutableStateOf(initialKey) }
+
+    StandardDialog(onDismissRequest = onDismiss) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "配置 TMDB API Key",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+            TextButton(
+                onClick = onOpenGuide,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.HelpOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "为什么配置 & 如何获取",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Text(
+            text = if (hasBuiltInDefault) {
+                "优先使用您在下方填入的专属密钥；留空保存则自动回退使用应用内置的默认 Key。"
+            } else {
+                "请填入您的 TMDB API 密钥（支持 32 位 v3 API Key 或 eyJ 开头的 v4 读访问令牌）。"
+            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
+
+        OutlinedTextField(
+            value = inputKey,
+            onValueChange = { inputKey = it },
+            label = { Text("TMDB API Key 或 v4 Read Access Token") },
+            placeholder = {
+                Text(
+                    text = if (hasBuiltInDefault) "留空则使用内置默认 Key" else "粘贴 32 位 API Key 或 eyJ... 令牌",
+                    fontSize = 13.sp
+                )
+            },
+            singleLine = false,
+            maxLines = 4,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+            trailingIcon = {
+                if (inputKey.isNotEmpty()) {
+                    IconButton(onClick = { inputKey = "" }) {
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = "清空",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (initialKey.isNotBlank() || inputKey.isNotBlank()) {
+                TextButton(
+                    onClick = {
+                        inputKey = ""
+                        onSave("")
+                    }
+                ) {
+                    Text(
+                        text = if (hasBuiltInDefault) "恢复默认 Key" else "清空密钥",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 13.sp
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.width(1.dp))
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss) {
+                    Text("取消", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Button(
+                    onClick = { onSave(inputKey.trim()) },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("保存", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 「为什么要配置 TMDB Key & 怎么去获取 Key」说明弹窗，并提供一键跳转 TMDB 官网 API 申请页。
+ */
+@Composable
+fun TmdbKeyGuideDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val tmdbApiUrl = "https://www.themoviedb.org/settings/api"
+
+    StandardDialog(onDismissRequest = onDismiss) {
+        Text(
+            text = "关于 TMDB API Key",
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "1. 为什么要配置自己的 TMDB Key？",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = "• 独享高速额度：TMDB 官方对单个 Key 限制约 40～50 次/秒。多人共用内置 Key 容易触发限流（HTTP 429）或被官方风控封禁，配置个人 Key 可彻底避免海报刮削与搜索卡顿。\n" +
+                            "• 合规与安全：按照 TMDB 开发者条款，每位用户使用自己名下免费申请的 Key 最安全稳定。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "2. 怎么免费获取 TMDB Key？（仅需 1 分钟）",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = "① 点击下方「前往 TMDB 官网获取 Key」按钮，注册并登录 TMDB 免费账号（需验证邮箱）。\n" +
+                            "② 在 API 设置页面点击申请，类型选择「Developer（开发者）」，同意条款。\n" +
+                            "③ 表单中应用名称可填「MobileBox」，应用 URL 可填「https://github.com」，简介随便填一句“个人观影使用”即可秒批。\n" +
+                            "④ 申请成功后，复制页面上的「API 密钥 (v3 auth)」或「API 读访问令牌 (v4 Read Access Token)」，粘贴回本应用保存即可。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text("我知道了", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(
+                onClick = {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(tmdbApiUrl))
+                        context.startActivity(intent)
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("前往 TMDB 官网获取 Key", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
 // -------------------------------------------------------------------------------------
 // 6. 底部导航栏（悬浮玻璃板：圆角矩形浮在页面之上，不再铺满屏宽到底）
 // -------------------------------------------------------------------------------------
@@ -1520,10 +1977,9 @@ fun AnimatedBottomNavigationBar(
 ) {
     val tabs = remember {
         listOf(
-            "首页" to NavGlyph.Home,
-            "分类" to NavGlyph.Category,
+            "主页" to NavGlyph.Home,
+            "搜索" to NavGlyph.Search,
             "直播" to NavGlyph.Live,
-            "设置" to NavGlyph.Settings,
             "我的" to NavGlyph.Profile
         )
     }

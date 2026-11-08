@@ -1,6 +1,7 @@
 package com.damon.mobilebox.data.tmdb
 
 import com.damon.mobilebox.BuildConfig
+import com.damon.mobilebox.data.watch.PlaybackSettings
 
 /**
  * TMDB 访问凭据（个人自用版）。
@@ -13,12 +14,9 @@ import com.damon.mobilebox.BuildConfig
  * `BuildConfig.TMDB_TOKEN`，也就是把值**直接硬编码进 APK**（编译期常量，自用可接受）。
  * 结论：GitHub 上永远是占位符，本地 APK 里是真实 key，两条路径互不污染。
  *
- * 三条约束：
- * - 没配 `TMDB_TOKEN` 时回落占位符，`isConfigured = false`，刮削整体关闭，不会拿假 token 发请求。
- * - token 编进 APK 后反编译可提取；若要对外分发，必须改走 `tools/tmdb-proxy/worker.js`，
- *   把 token 放 Worker 环境变量，而不是下发到客户端。
- * - 早前编进源码的那枚 token 已进过公开仓库历史（用户决定不重写历史），
- *   **必须由维护者到 TMDB 后台撤销 / 轮换**；代码里清空不会让旧串失效。
+ * **优先级策略**：
+ * - 优先使用用户在「设置 -> 影视数据源 -> TMDB API 密钥」里填入的自定义 Key / Token；
+ * - 用户未填写（为空）时，自动回退到编译期配置的默认 Key（[DEFAULT_TOKEN]）。
  */
 internal object TmdbConfig {
 
@@ -28,11 +26,23 @@ internal object TmdbConfig {
      */
     const val PLACEHOLDER_TOKEN = "YOUR_TMDB_V4_READ_ACCESS_TOKEN_HERE"
 
-    /** 本地编译期注入优先；未配置时回落占位符（见 [isConfigured]）。 */
-    val ACCESS_TOKEN: String = BuildConfig.TMDB_TOKEN.ifBlank { PLACEHOLDER_TOKEN }
+    /** 编译期注入的内置默认 Key；未配置时回落占位符。 */
+    val DEFAULT_TOKEN: String = BuildConfig.TMDB_TOKEN.trim().ifBlank { PLACEHOLDER_TOKEN }
+
+    /** 是否存在有效的编译期内置默认 Key。 */
+    val hasDefaultToken: Boolean
+        get() = DEFAULT_TOKEN.isNotBlank() && DEFAULT_TOKEN != PLACEHOLDER_TOKEN
+
+    /** 优先使用用户在设置里填入的 Key，未填时再回退到编译期配置的默认 Key。 */
+    val ACCESS_TOKEN: String
+        get() {
+            val custom = PlaybackSettings.customTmdbKey.trim()
+            return if (custom.isNotEmpty()) custom else DEFAULT_TOKEN
+        }
 
     /** 占位符等同于「没配置」，避免拿一串假 token 去打 TMDB 拿到 401。 */
-    val isConfigured: Boolean get() = ACCESS_TOKEN.isNotBlank() && ACCESS_TOKEN != PLACEHOLDER_TOKEN
+    val isConfigured: Boolean
+        get() = ACCESS_TOKEN.isNotBlank() && ACCESS_TOKEN != PLACEHOLDER_TOKEN
 
     /**
      * 运行时失效标记，不落盘：401 说明 token 被 TMDB 撤销或轮换，

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.damon.mobilebox.data.tmdb.TmdbRepository
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 全局关掉 shimmer 的总开关。关掉后仍是「对角微渐变」的静态骨架，只是不再扫光。
@@ -146,10 +151,24 @@ fun PosterPlaceholder(
 }
 
 /**
- * 「有海报就显示海报，没有 / 挂了就显示骨架」的统一海报图。
+ * TVBox 源站海报为空或加载失败时的 TMDB 海报兜底缓存。
+ * 命中后翻滚列表零延迟直接复用；查不到记空串避免重复打接口。
+ */
+private object TmdbPosterFallbackStore {
+    val map = ConcurrentHashMap<String, String>()
+    val gate = Semaphore(3)
+    /** 记录本进程内已成功解码过的图片 URL，Tab 切换或列表复用时首帧直接判定为 loaded，消除空白闪烁。 */
+    val loadedUrls: MutableSet<String> = ConcurrentHashMap.newKeySet()
+}
+
+/**
+ * 「有海报就显示海报，没有 / 挂了就尝试从 TMDB 拉取，仍无则显示骨架」的统一海报图。
  *
- * 失败时不清空内容：`onError` 只把 [failed] 置真，AsyncImage 自己画不出东西，
- * 底下那层骨架就露出来了 —— 不需要等 Coil 回调再做一次重组切换。
+ * 关键优化：
+ * 1. 当真图解码成功（`loaded == true`）后立即卸载底下的 [PosterPlaceholder]，
+ *    终止其 `rememberInfiniteTransition` 2600ms 扫光动画，避免全页数十张已加载好的海报在后台每帧重绘；
+ * 2. 当源站海报为空或加载失败（`loadable == null || failed`）且开启 [fallbackToTmdb] 时，
+ *    自动按片名向 TMDB 刮削高清海报替补（例如《疯丫头第一季》源站死链时自动换上 TMDB 剧集海报）。
  */
 @Composable
 fun PosterImage(
@@ -157,22 +176,90 @@ fun PosterImage(
     title: String?,
     modifier: Modifier = Modifier,
     seed: String? = url ?: title,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    fallbackToTmdb: Boolean = false,
+    yearHint: String = "",
+    typeHint: String = "",
+    subtitleHint: String = "",
+    onFallbackResolved: ((String) -> Unit)? = null
 ) {
-    var failed by remember(url) { mutableStateOf(false) }
+    val cleanTitle = remember(title) { title?.trim().orEmpty() }
     val loadable = remember(url) {
         url?.toLoadableImageUrl()?.takeIf { it.isNotBlank() }
     }
+    var primaryFailed by remember(loadable) { mutableStateOf(false) }
 
-    // 骨架垫底：真图加载中 / 空地址 / 死链，都不会出现灰板
-    PosterPlaceholder(seed = seed, modifier = modifier)
-    if (loadable == null || failed) return
+    val needFallback = fallbackToTmdb && cleanTitle.isNotEmpty() && (loadable == null || primaryFailed)
+    val fallbackKey = remember(cleanTitle, yearHint, typeHint) {
+        "$cleanTitle|$yearHint|$typeHint"
+    }
+    var tmdbFallbackUrl by remember(fallbackKey) {
+        mutableStateOf(
+            if (cleanTitle.isNotEmpty()) TmdbPosterFallbackStore.map[fallbackKey]?.takeIf { it.isNotBlank() }
+            else null
+        )
+    }
+    var fallbackFailed by remember(tmdbFallbackUrl) { mutableStateOf(false) }
+
+    LaunchedEffect(needFallback, fallbackKey) {
+        if (!needFallback) return@LaunchedEffect
+        val cached = TmdbPosterFallbackStore.map[fallbackKey]
+        if (cached != null) {
+            if (cached.isNotBlank()) {
+                tmdbFallbackUrl = cached
+                onFallbackResolved?.invoke(cached)
+            }
+            return@LaunchedEffect
+        }
+        val resolved = runCatching {
+            TmdbPosterFallbackStore.gate.withPermit {
+                TmdbRepository.enrich(
+                    title = cleanTitle,
+                    yearText = yearHint,
+                    typeHint = typeHint,
+                    subtitle = subtitleHint
+                )?.posterUrl?.toLoadableImageUrl().orEmpty()
+            }
+        }.getOrDefault("")
+        TmdbPosterFallbackStore.map[fallbackKey] = resolved
+        if (resolved.isNotBlank()) {
+            tmdbFallbackUrl = resolved
+            onFallbackResolved?.invoke(resolved)
+        }
+    }
+
+    val effectiveUrl = when {
+        loadable != null && !primaryFailed -> loadable
+        !tmdbFallbackUrl.isNullOrBlank() && !fallbackFailed -> tmdbFallbackUrl
+        else -> null
+    }
+    var loaded by remember(effectiveUrl) {
+        mutableStateOf(effectiveUrl != null && TmdbPosterFallbackStore.loadedUrls.contains(effectiveUrl))
+    }
+
+    // 仅在真图尚未解码完成或无有效图片时渲染骨架屏，真图加载完成后立即停止扫光动画省下每帧重绘开销
+    if (!loaded || effectiveUrl == null) {
+        PosterPlaceholder(seed = seed, modifier = modifier)
+    }
+    if (effectiveUrl == null) return
 
     AsyncImage(
-        model = loadable,
+        model = effectiveUrl,
         contentDescription = title,
         contentScale = contentScale,
-        onError = { failed = true },
+        onSuccess = {
+            loaded = true
+            TmdbPosterFallbackStore.loadedUrls.add(effectiveUrl)
+        },
+        onError = {
+            loaded = false
+            TmdbPosterFallbackStore.loadedUrls.remove(effectiveUrl)
+            if (effectiveUrl == loadable) {
+                primaryFailed = true
+            } else {
+                fallbackFailed = true
+            }
+        },
         modifier = modifier
     )
 }

@@ -59,6 +59,7 @@ import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.tvbox.TvBoxSite
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.StandardPullToRefreshBox
+import com.damon.mobilebox.ui.components.posterParallax3D
 import com.damon.mobilebox.ui.player.VideoDetailData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -158,57 +159,46 @@ fun SourceCategoryScreen(
             .background(scheme.background)
     ) {
         Column(Modifier.fillMaxSize()) {
-            // ---- 标题行：当前数据源（可点切换） + 搜索 ----
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 8.dp, top = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
+            // ---- 顶部精简切换源入口（仅当有可用站点时展示） ----
+            if (sites.isNotEmpty() && selectedSite != null) {
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { showSiteSheet = true },
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp),
+                    contentAlignment = Alignment.CenterEnd
                 ) {
-                    Text(
-                        text = selectedSite?.name ?: "未配置数据源",
-                        color = scheme.onBackground,
-                        // 数据源名字通常很长（「暴风影视 (17万+高清海报)」），
-                        // 26sp 会把标题行撑成一块广告牌，还挤掉搜索入口。18sp 刚好压过
-                        // 下面 17sp 的分类名，主次仍在。
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Icon(
-                        imageVector = Icons.Filled.ArrowDropDown,
-                        contentDescription = "切换数据源",
-                        tint = scheme.onBackground.copy(alpha = 0.55f),
+                    Row(
                         modifier = Modifier
-                            .padding(start = 2.dp)
-                            .size(22.dp)
-                    )
-                }
-                IconButton(onClick = onSearchClick) {
-                    Icon(
-                        imageVector = Icons.Filled.Search,
-                        contentDescription = "搜索",
-                        tint = scheme.onBackground,
-                        modifier = Modifier.size(24.dp)
-                    )
+                            .clip(CircleShape)
+                            .background(scheme.onSurface.copy(alpha = 0.06f))
+                            .clickable { showSiteSheet = true }
+                            .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = shortSiteLabel(selectedSite?.name),
+                            color = scheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDropDown,
+                            contentDescription = "切换数据源",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
             val site = selectedSite
             when {
-                site == null -> CategoryNotice(
-                    title = "还没有可用的数据源",
-                    subtitle = "在设置里添加一条订阅，分类会按源里的真实分类铺开",
-                    actionText = "去配置",
+                site == null || sites.isEmpty() -> CategoryNotice(
+                    title = "还没有配置影视数据源",
+                    subtitle = "当前未添加 TVBox 订阅源，请先配置订阅地址以加载分类与影视内容",
+                    actionText = "配置数据源",
                     onAction = onConfigureSource
                 )
 
@@ -309,12 +299,16 @@ fun SourceCategoryScreen(
  * 放进 object + 30 分钟 TTL：来回切页面首帧直接铺上次的海报，零网络；
  * 下拉刷新按站点清空并强制重拉；换源用 site.key 分桶互不污染。
  */
-private object CategoryRowCache {
+object CategoryRowCache {
     private const val TTL_MS = 30 * 60 * 1000L
     private data class Entry(val at: Long, val items: List<VideoDetailData>)
 
     private val map = ConcurrentHashMap<String, Entry>()
     private fun key(siteKey: String, typeId: Int) = "$siteKey:$typeId"
+
+    fun clear() {
+        map.clear()
+    }
 
     fun peek(siteKey: String, typeId: Int): List<VideoDetailData>? {
         val k = key(siteKey, typeId)
@@ -417,28 +411,42 @@ private suspend fun loadCategoryRow(
     return once()
 }
 
-/** 竖版海报卡：尺寸 / 圆角 / 标题字号与首页 `PosterTile` 逐项对齐。 */
+/** 竖版海报卡：尺寸 / 圆角 / 标题字号与首页 `PosterTile` 逐项对齐，支持 3D 视差与源站死链自动回退 TMDB 海报。 */
 @Composable
 private fun SourcePoster(entry: VideoDetailData, onClick: (VideoDetailData) -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    var resolvedPosterUrl by remember(entry.id, entry.posterUrl) { mutableStateOf(entry.posterUrl) }
     Column(
         modifier = Modifier
             .width(112.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick(entry) }
+            // 外层 Column 不做 clip，避免 3D 视差倾斜时海报四角被外框平齐裁切
+            .clickable {
+                onClick(
+                    if (resolvedPosterUrl != entry.posterUrl && resolvedPosterUrl.isNotBlank()) {
+                        entry.copy(posterUrl = resolvedPosterUrl)
+                    } else {
+                        entry
+                    }
+                )
+            }
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(12.dp))
+                .posterParallax3D(12.dp)
                 .background(scheme.onSurface.copy(alpha = 0.06f))
         ) {
-            // 采集源没有海报时用占位图顶上，按条目 id 稳定挑图。
+            // 源站海报为空或加载失败时，自动按片名从 TMDB 拉取高清海报替补
             PosterImage(
                 url = entry.posterUrl,
                 title = entry.title,
                 seed = entry.id,
+                fallbackToTmdb = true,
+                yearHint = entry.year,
+                typeHint = entry.category,
+                subtitleHint = entry.subtitle,
+                onFallbackResolved = { resolvedPosterUrl = it },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -625,3 +633,21 @@ private fun RowSkeleton() {
 
 /** 底部渐隐的高度。与首页 `TmdbHomeContent` 的 110dp 取齐，两页滚到底的观感才一致。 */
 private val FADE_HEIGHT = 110.dp
+
+/**
+ * 提炼数据源短名称：剥离前置装饰性 Emoji / 符号以及括号内的冗长营销后缀
+ *（例如「🌪️ 暴风影视 (17万+高清海报)」->「暴风影视」），让分类页切换源按钮尽量小巧。
+ */
+private fun shortSiteLabel(raw: String?): String {
+    if (raw.isNullOrBlank()) return "切换源"
+    val noBracket = raw
+        .substringBefore("(")
+        .substringBefore("（")
+        .substringBefore("[")
+        .substringBefore("【")
+        .trim()
+    val cleaned = noBracket.dropWhile { ch ->
+        !Character.isLetterOrDigit(ch) && ch.code !in 0x4E00..0x9FFF
+    }.trim()
+    return cleaned.ifBlank { noBracket.ifBlank { "切换源" } }
+}

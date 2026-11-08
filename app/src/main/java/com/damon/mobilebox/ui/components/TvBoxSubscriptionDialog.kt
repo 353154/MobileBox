@@ -48,7 +48,7 @@ fun TvBoxSubscriptionDialog(
     val currentSites by TvBoxRepository.currentSites.collectAsState()
     val selectedSite by TvBoxRepository.selectedSite.collectAsState()
     val liveChannels by TvBoxRepository.liveChannels.collectAsState()
-    val isLoading by TvBoxRepository.isLoading.collectAsState()
+    val isLoading by TvBoxRepository.isSubLoading.collectAsState()
 
     var inputUrl by remember(savedUrl) { mutableStateOf(savedUrl) }
 
@@ -437,7 +437,20 @@ fun TvBoxSubscriptionDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss) {
+                    TextButton(
+                        onClick = {
+                            val trimmed = inputUrl.trim()
+                            if (trimmed.isNotBlank() && trimmed != savedUrl && !isLoading) {
+                                coroutineScope.launch {
+                                    val result = TvBoxRepository.loadSubscription(context, trimmed)
+                                    if (result.isSuccess) {
+                                        onShowToast("已成功更新并保存 TVBox 订阅")
+                                    }
+                                }
+                            }
+                            onDismiss()
+                        }
+                    ) {
                         Text(
                             "完成",
                             color = MaterialTheme.colorScheme.primary,

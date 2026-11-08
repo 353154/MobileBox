@@ -3,6 +3,7 @@ package com.damon.mobilebox.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -22,13 +23,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImagePainter
@@ -194,6 +197,14 @@ fun BingWallpaperBackdrop(
         label = "kenBurnsZoom"
     )
 
+    val density = LocalDensity.current
+    val wallpaperBlurEffect = remember(density) {
+        val radiusPx = with(density) { 6.dp.toPx() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radiusPx > 0f) {
+            BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
+        } else null
+    }
+
     Box(modifier = modifier.background(Color(0xFF0B1220))) {
         Crossfade(
             targetState = index,
@@ -209,11 +220,12 @@ fun BingWallpaperBackdrop(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            // 放大到裁剪区外，避免大半径模糊让边缘 alpha 衰减、露出底色
+                            // 放大到裁剪区外，避免大半径模糊让边缘 alpha 衰减、露出底色；
+                            // 使用硬件加速 RenderEffect (BlurEffect) 替代 Modifier.blur()
                             scaleX = 1.12f * zoom
                             scaleY = 1.12f * zoom
+                            renderEffect = wallpaperBlurEffect
                         }
-                        .blur(6.dp)
                 )
             }
         }
@@ -253,6 +265,13 @@ fun AmbientBackdrop(
     wallpaperActive: Boolean = true
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val blurEffect = remember(blurRadius, density) {
+        val radiusPx = with(density) { blurRadius.toPx() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radiusPx > 0f) {
+            BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
+        } else null
+    }
     val request = rememberRetryableImageRequest(
         context, imageUrl?.toLoadableImageUrl().orEmpty()
     )
@@ -269,12 +288,13 @@ fun AmbientBackdrop(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    // 放大到裁剪区外：模糊后边缘 alpha 衰减会落在容器外
+                    // 放大到裁剪区外：模糊后边缘 alpha 衰减会落在容器外；
+                    // 硬件加速 RenderEffect API (BlurEffect) 替代 Modifier.blur()，radius <= 0 时置 null 跳过渲染层
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
+                        renderEffect = blurEffect
                     }
-                    .blur(blurRadius)
             )
         } else {
             BingWallpaperBackdrop(

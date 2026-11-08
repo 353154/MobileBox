@@ -53,15 +53,27 @@ object TmdbCache {
         synchronized(lock) {
             if (file != null) return
             file = target
-            store = runCatching {
+        }
+        // 移出 Application.onCreate 主线程：500 条刮削缓存的磁盘读取与 Gson 反序列化放到 IO 线程异步完成
+        scope.launch {
+            val loadedStore = runCatching {
                 if (target.exists()) gson.fromJson(target.readText(), Store::class.java) else null
             }.getOrNull() ?: Store()
-            if (store.strategy != STRATEGY_VERSION) {
-                store.entries.clear()
-                store.index.clear()
-                store.misses.clear()
-                store.strategy = STRATEGY_VERSION
-                scheduleWrite()
+            synchronized(lock) {
+                if (loadedStore.strategy != STRATEGY_VERSION) {
+                    loadedStore.entries.clear()
+                    loadedStore.index.clear()
+                    loadedStore.misses.clear()
+                    loadedStore.strategy = STRATEGY_VERSION
+                    store = loadedStore
+                    scheduleWrite()
+                } else {
+                    // 合并启动期间可能已写入的新条目
+                    loadedStore.entries.putAll(store.entries)
+                    loadedStore.index.putAll(store.index)
+                    loadedStore.misses.putAll(store.misses)
+                    store = loadedStore
+                }
             }
         }
     }
@@ -84,6 +96,18 @@ object TmdbCache {
     /** 反向查：同名影片可能命中不同 query key，落缓存前先按 tmdbId 复用已缓存的详情。 */
     fun getById(tmdbId: Int): TmdbMeta? = synchronized(lock) {
         store.entries[tmdbId.toString()]
+    }
+
+    /** 按片名从已缓存的刮削条目中查找（用于观看历史等列表直接取出 16:9 横版 backdrop/剧照）。 */
+    fun findByTitle(rawTitle: String): TmdbMeta? {
+        val norm = TmdbMatcher.normalize(rawTitle)
+        if (norm.isEmpty()) return null
+        synchronized(lock) {
+            store.entries.values.firstOrNull { TmdbMatcher.normalize(it.title) == norm }?.let { return it }
+            val prefix = "$norm|"
+            val id = store.index.entries.firstOrNull { it.key.startsWith(prefix) }?.value ?: return null
+            return store.entries[id]
+        }
     }
 
     fun isMiss(queryKey: String): Boolean = synchronized(lock) {
