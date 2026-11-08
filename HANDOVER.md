@@ -1,10 +1,11 @@
 # MobileBox 交接与开发维护文档
 
-> **文档版本**：v3.26（02:45 批量验收：11 批改动收口并提交 · 白纱过渡上移 · 选集胶囊条件化 · 延续 v3.25）
-> **更新时间**：2026-11-08 02:45
+> **文档版本**：v3.27（09:53 凭据最终定案：保留原 TMDB token、不撤销不轮换、维持编译期硬编码进 APK · 延续 v3.26）
+> **更新时间**：2026-11-08 09:53
 > **分支**：`main` ｜ **远端**：`https://github.com/353154/MobileBox.git`
 > **当前规模**：63 个 Kotlin 文件，约 20.5k 行（实测 20530）
 > **已推送**：本轮 11 批改动（01:07 / 01:11 / 01:24 / 01:39 / 01:45 / 01:58 / 02:06 / 02:22 / 02:31 / 02:34 / 02:40）**02:45 用户验收通过并全部提交推送**；代码提交 `0a56d19`，文档 hash 回填提交紧随其后，`origin/main = HEAD`（最终 hash 见 `git log -2`）。ROADMAP 四条补充迭代已勾、CHANGELOG 已收口。
+> **TMDB 凭据（09:53 定案）**：`local.properties` 保留公开历史里那枚**原 token**（个人自用、风险自担），编译期注入 `BuildConfig.TMDB_TOKEN` **硬编码进本机 APK**；GitHub 入库版仍只有 `YOUR_TMDB_V4_READ_ACCESS_TOKEN_HERE`。**不撤销、不轮换、不重写历史、代码零改动、无需重编译装机**。详见 8.26 / 8.33。
 > **真机验证**：`CPH2723`（Android 17 / arm64-v8a，设备号 `3B1F67EA9BBUHK76`）
 
 本文档面向「接手继续开发的人或 Agent」。
@@ -505,7 +506,7 @@ TMDB 版（`TmdbCategoryScreen.kt`）与旧网格版（`CategoryScreen.kt`）代
 - **定案**：`CategoryRowCache` 进程级 object（`ConcurrentHashMap` + `SystemClock.elapsedRealtime()` 30 分钟 TTL），按 `site.key + typeId` 分桶，`peek / put / invalidate(site.key)`；只在 `reloadTick == 0` 时读缓存，下拉刷新按站点清空并强制重拉。返回首帧直接铺上次海报，零网络。
 
 **遗留**
-- `res/drawable-nodpi/` 下 `poster_placeholder_a.webp` / `_b.webp`（已随 `ecb60c9` 入库）与未入库的 `channel_logo_default.webp` 现在**都没有代码引用**，只是中间产物，留着不影响构建；要清理可单独删。
+- `res/drawable-nodpi/` 下 `poster_placeholder_a.webp` / `_b.webp`（已随 `ecb60c9` 入库）**都没有代码引用**，只是中间产物，留着不影响构建；要清理可单独删。原未入库的 `channel_logo_default.webp` 已于 **02:52 移入废纸篓**（见 8.33 遗留 2）。
 - 线上 TMDB Worker 未部署（APK 直连 TMDB 是主路），不影响本轮功能。
 
 
@@ -514,12 +515,13 @@ TMDB 版（`TmdbCategoryScreen.kt`）与旧网格版（`CategoryScreen.kt`）代
 **密钥泄露事故（公开仓库，读前必看）**
 - 事实：`TmdbConfig.kt` 里曾硬编码 v4 Read Access Token（239 字符 JWT），由 `b93037a` 引入，**已推送到公开仓库** `353154/MobileBox`（public、2 forks），`origin/main` 的历史里仍能看到。
 - 影响：token 只读（`api_read`），不涉及账号写权限，后果是额度被别人白嫖。
-- 用户拍板：**只清空当前源码字面量 + 到 TMDB 后台轮换**，**不重写 Git 历史、不 force push**（重写会改写 `882463c` 等所有 commit hash，且 fork / 已 clone 副本 / 缓存仍可能留着旧串）。
-- ⚠️ **必须由维护者完成**：TMDB → Settings → API → 撤销 / 重新生成 v4 Read Access Token。**代码清空不会让旧 token 失效**；轮换前公开历史里那串仍然有效。
+- 用户拍板：**只清空当前源码字面量**，**不重写 Git 历史、不 force push**（重写会改写 `882463c` 等所有 commit hash，且 fork / 已 clone 副本 / 缓存仍可能留着旧串）。
+- **09:53 最终定案（覆盖 01:07「到后台轮换」与 02:52「确认撤销」两个中间决定）**：用户明确「tmdb 硬编码，反正我自己用，就用原来的 token」—— **保留公开历史里那枚原 token 继续使用，不撤销、不轮换、不换 key**。理由：纯个人自用，token 只读（`api_read`），最坏后果是额度被别人白嫖；撤销反而会立刻打断本机 APK 的全部 TMDB 链路。风险由用户自行承担。
+- 事实仍成立：**代码清空不会让旧串失效**，公开历史 `b93037a`（含 fork）里那串至今有效；将来若要让它失效，**唯一动作**仍是 TMDB → Settings → API → 撤销 / 重新生成 v4 Read Access Token，**当前不执行**。`TmdbConfig.kt` / `app/build.gradle.kts` 注释里「必须撤销 / 轮换」是 01:11~02:52 的安全建议，属历史提示，**以本节 09:53 决策为准**（未改代码，避免无功能变化的重编译）。
 
 **代码定案**
 - `local.properties`（`.gitignore` 已忽略）新增 `TMDB_TOKEN=`；`app/build.gradle.kts` 照 `DEFAULT_SUB_URL` 的模式读它并 `buildConfigField("String", "TMDB_TOKEN", …)`；`TmdbConfig.ACCESS_TOKEN` 由 `const val` 字面量改为 `val = BuildConfig.TMDB_TOKEN`（引用 Java 静态常量不能用 `const`）。
-- 旧凭据已由脚本原样搬进 `local.properties`，**本次装机功能不中断**；轮换后只替换这一行的值再重新编译。留空则 `isConfigured = false`，刮削整体关闭。
+- 旧凭据已由脚本原样搬进 `local.properties`，**本次装机功能不中断**；**09:53 决策是继续沿用这一枚，不改这一行、不重编译**（只读复核见 8.33：`BuildConfig.java` 里的常量与它逐字节一致，现机 APK 就是这枚原 token）。留空则 `isConfigured = false`，刮削整体关闭；将来若换 key，只需替换这一行再重新编译。
 - **仍存在的边界**：token 编译进 APK（BuildConfig 是编译期常量），反编译可提取。对外分发必须改走 `tools/tmdb-proxy/worker.js`，把 token 放 Worker 环境变量 —— 当前是个人自用直连，不做。
 - `MobileBoxApp.kt` 注释同步改为「凭据由 local.properties 注入 BuildConfig」。
 - 复核：`app/src/main` 与 `tools` 里已无 JWT 字面量，只剩 `TmdbClient.isBearerToken()` 的 `startsWith("eyJ")` 判断与 Worker 注释。
@@ -560,7 +562,8 @@ TMDB 版（`TmdbCategoryScreen.kt`）与旧网格版（`CategoryScreen.kt`）代
 - 链路效果：本地 `local.properties → BuildConfig.TMDB_TOKEN → 编译期常量进 APK`；
   GitHub 上 `TmdbConfig.kt` 只有占位符 + 注释，`build.gradle.kts` 只有读取逻辑，无明文。
 - ⚠️ **占位符只对新提交生效**：公开仓库历史里 `b93037a` 的旧明文仍在（用户决定不重写历史）。
-  **唯一能让它失效的动作仍是维护者到 TMDB 后台撤销 / 轮换**，轮换后替换 `local.properties` 那一行并重编译。
+  **09:53 定案：不撤销、不轮换**，这枚旧串继续作为本机自用凭据（见 8.26 / 8.33）。
+  唯一能让它失效的动作仍是维护者到 TMDB 后台撤销 / 轮换，**当前不执行**。
 
 **状态**：`assembleDebug` BUILD SUCCESSFUL + `adb install -r` Success（01:11），未自测；
 待入库文件复核无 JWT 明文。**未 commit、未 push、ROADMAP 未勾**，等用户真机验收。
@@ -872,10 +875,24 @@ B 层全透明、时间轴行、X/IG 跳转全部未动。待入库文件复核�
 随本轮提交推送。详见 CHANGELOG 02:45 条与 TECH_NOTES 20 / 23。
 
 **遗留（不属于本轮代码）**
-1. 公开历史 `b93037a` 里的旧 TMDB 明文 token 仍在 public 仓库（含 fork），用户决定
-   **不重写历史 / 不 force push**；**必须到 TMDB 后台撤销或轮换**，代码清空不能让旧串失效。
-   `local.properties` 被 `.gitignore` 忽略，入库版只有 `YOUR_TMDB_V4_READ_ACCESS_TOKEN_HERE`。
-2. `app/src/main/res/drawable-nodpi/channel_logo_default.webp` 无代码引用，本次未入库，等用户决定是否清理。
+1. **TMDB 凭据 —— 09:53 最终定案：保留原 token，不撤销、不轮换、不重写历史、不 force push**。
+   用户「tmdb 硬编码，反正我自己用，就用原来的 token」推翻了 01:07「到后台轮换」与
+   02:52「确认撤销」两个中间决定。`local.properties` 的 `TMDB_TOKEN` **保持原值不动**，编译期注入
+   `BuildConfig.TMDB_TOKEN` → `TmdbConfig.ACCESS_TOKEN`，**硬编码进本机 APK**；GitHub 入库版仍只有
+   `YOUR_TMDB_V4_READ_ACCESS_TOKEN_HERE`（`.gitignore` 覆盖 `local.properties`）。
+   - ⚠️ **风险已知并自担**：公开历史 `b93037a` 里的同一枚 token 仍在 public 仓库（含 fork）且**继续有效**，
+     token 只读（`api_read`），最坏后果是额度被别人白嫖；反编译本机 APK 也能提取。纯个人自用、
+     不对外分发，故不处理。代码清空不会让旧串失效。
+   - **02:52 只读复核仍成立（且正是保留的理由）**：本机 `local.properties` 与 `b93037a` 泄露的是
+     **同一枚**（长度 239、逐字节相同，比对未输出明文）→ 一旦撤销，首页 / 分类 / 详情搜源 /
+     剧照 / 相关作品 / 演员时间轴 / 分集资料会**立刻全部失效**。当前不执行撤销，
+     **APK 无需重装**（02:42 构建产物里的 `TMDB_TOKEN` 已复核与 `local.properties` 一致）。
+   - 将来若真要换：① 后台生成新 v4 Read Access Token → ② 只改 `local.properties` 那一行
+     （禁止贴进对话 / 文档 / 提交）→ ③ `assembleDebug` + `adb install -r`。
+     **不要先撤销再慢慢换**。
+2. ~~`channel_logo_default.webp` 等用户决定是否清理~~ —— **02:52 已清理**：代码零引用复核通过后
+   移入 macOS 废纸篓（`~/.Trash/channel_logo_default_2026-11-08_0252.webp`，可恢复），
+   未入库、未提交，工作区已干净。
 3. `docs/` / `CHANGELOG.md` / `/.workbuddy/` 是本地私密文档，绝不 `git add -f` 强推。
 4. 线上 TMDB Worker 未部署（用户明确 APK 直连 TMDB），白名单改动仅作备用路径。
 
