@@ -1,10 +1,11 @@
 # MobileBox 交接与开发维护文档
 
-> **文档版本**：v3.30（UI轻量化减负、观看历史16:9进度条吸附、横屏避让与换台、TVBox冷启动持久化恢复、零配置安全推送与CI自动化编译）
-> **更新时间**：2026-11-08 15:30
+> **文档版本**：v3.31（11-09 补录 15:30 批完整定案 8.35 + 文档链路收口 · 延续 v3.30：UI轻量化减负、观看历史16:9进度条吸附、横屏避让与换台、TVBox冷启动持久化恢复、零配置安全推送与CI自动化编译）
+> **更新时间**：2026-11-09 10:05
 > **分支**：`main` ｜ **远端**：`https://github.com/353154/MobileBox.git`（已切换为私有仓库 Private）
 > **当前规模**：64 个 Kotlin 文件，约 21k 行
 > **安全声明**：GitHub 远端仓库代码纯净无任何内置配置/私有Token，凭据仅在本地 `local.properties` 自用注入或在 App 内由用户自行配置。
+> **已推送 / 验收状态**：`c852103`（11-08 15:30 大批）+ `3457384`（CI 仓库源修复），**`origin/main = HEAD = 3457384`**（补文档前工作区干净）。⚠️ 15:30 批的**真机验收状态此前未在任何文档记录**，待用户确认后才勾 ROADMAP / 写验收条；11-09 只补文档、代码零改动，**本轮文档改动未提交**。
 > **真机验证**：`CPH2723`（Android 17 / arm64-v8a，设备号 `3B1F67EA9BBUHK76`）
 
 本文档面向「接手继续开发的人或 Agent」。
@@ -894,6 +895,87 @@ B 层全透明、时间轴行、X/IG 跳转全部未动。待入库文件复核�
    未入库、未提交，工作区已干净。
 3. `docs/` / `CHANGELOG.md` / `/.workbuddy/` 是本地私密文档，绝不 `git add -f` 强推。
 4. 线上 TMDB Worker 未部署（用户明确 APK 直连 TMDB），白名单改动仅作备用路径。
+   **15:30 补注**：客户端侧已实现 `TmdbClient.Route.PROXY` 备用线路 + 双线路熔断（见 8.35 ②），
+   但部署状态以实际为准；Worker 没上线时不要把 PROXY 当成可用兜底去排查 401 / 超时。
+
+---
+
+### 8.35 UI 轻量化 / 全屏体验 / 零配置安全隔离 / CI（2026-11-08 15:30 提交 `c852103` + `3457384`）
+
+> **本节是 11-09 由接手 Agent 补录的**：这批代码提交时只改了 HANDOVER 头部 17 行（版本号 /
+> Private / 安全声明），**正文没有对应章节**，CHANGELOG、ROADMAP、`.workbuddy/memory/` 也全部停在
+> 10:13。属于文档链路滞后，不是代码缺失。本节按 `git show c852103` 与当前源码逐条核对写成。
+> 范围：42 文件 **+6777 / −1366**（Kotlin 64 个、约 21k 行），紧随其后 `3457384` 修 CI 仓库解析。
+> 编号说明：**8.34 曾用于 10:09「体验小修包三项勘察」，10:13 用户判定三项现象均不存在后整节删除**，
+> 本轮不复用该编号，直接起 8.35。
+
+**① 零配置安全隔离（凭据优先级已变，排查 TMDB 前必读）**
+- `TmdbConfig.kt`：`ACCESS_TOKEN` 改为 **用户在「设置 → 影视数据源 → TMDB API 密钥」填的自定义 Key 优先**，
+  为空才回落编译期 `BuildConfig.TMDB_TOKEN`（`DEFAULT_TOKEN`）。`isConfigured` 仍排除
+  `PLACEHOLDER_TOKEN`；新增 `hasDefaultToken` 与运行时 `tokenInvalid` / `markInvalid()` / `clearInvalid()`。
+- `PlaybackSettings.customTmdbKey`（`PlaybackSettings.kt:43`）持久化；`TmdbRepository.onApiKeyChanged()`
+  在用户改 / 清空 Key 时清失效标记并**重置两条线路熔断冷却**。
+- `TmdbApiKeyConfigDialog` / `TmdbKeyGuideDialog` 只在**用户主动点击**时出现；「未配置 Key」与
+  「网络超时」状态解耦，删掉冗余主动弹窗。**别再加自动弹窗**（同 8.4 搜索框不自动聚焦的教训）。
+- ⚠️ 09:53「保留原 token、不撤销不轮换」定案仍成立（8.33 遗留 1），但**排查 401 时要先看设置页
+  是否有一枚自定义 Key 覆盖了编译期默认值**，不要只盯 `local.properties`。
+- 仓库 11-08 起改为 **Private**；`local.properties` 仍被 `.gitignore` 忽略，`DEFAULT_SUB_URL` /
+  `TMDB_TOKEN` 只在本机编译期注入；README / README_ZH 中英重写，明确「开源代码零预置」。
+
+**② TMDB 网络容灾：DNS 直连接管 + 双线路熔断**
+- 新增 `data/tmdb/TmdbDns.kt`（OkHttp `Dns` 实现，内置真实 A 记录绕开 DNS 投毒，注释记的实测直连约 0.7s）；
+  `TmdbClient.kt` 按 `Route.DIRECT / PROXY` 选 base，`DIRECT` 挂 `.dns(TmdbDns)`，内置 IP 失败
+  `markBuiltinFailed()` 后回落系统 DNS。
+- `TmdbRepository.Health` 给两条线路各记 **10 分钟 cooldown**（`healthOf(route)`）；任何一条失败都
+  **不抛给 UI**，详情页保持订阅源数据 —— 刮削是增强，不是功能依赖（仓库类注释维持不变）。
+
+**③ 首页 / 分类扩展：`TmdbSectionScreen` 与 discover 分页**
+- 新增 `ui/main/TmdbSectionScreen.kt`（712 行）：本周趋势 16:9 横卡、专题合辑、热门人物、
+  类型浏览（`GENRE_BROWSE_LIST`）、高分海报墙（麦穗徽章）、筛选菜单、分页 footer、网格 / 人物 tile。
+- `TmdbModels.kt` 增 `TmdbRegionFilter`（FOLLOW 跟系统语言 / 设置项）、`TmdbSortOption`、
+  `TmdbPageResult<T>`；`TmdbRepository.kt`（+789）接 `/3/discover/movie|tv` 的 `sort_by` 与
+  语种 / 原产国参数，`/3/trending/all/week` 作 fallback，`trendingRegionKey` 防重复请求。
+- `HomeCache.kt` / `TmdbCache.kt` / `TmdbMatcher.kt` / `TmdbSourceFinder.kt` 同步；新增按片名从
+  已缓存刮削条目取 16:9 backdrop 的入口，供观看历史用。
+- `NavGlyphIcon.kt` 自绘图标重做（Search / Live / Settings glyph、圆角播放三角）；
+  `LocalParallaxEnabled` + `posterParallax3D()` / `hardwareBlurLayer()` 统一 3D 视差与模糊层
+  —— **别退回「每张卡片各自开 graphicsLayer」**。
+
+**④ 观看历史 16:9 横图 + 吸附式进度条**（`WatchListScreen.kt` 重写 447 行）
+- 统一 16:9 真实剧照 / backdrop，去生硬边框与冗余操作图标；进度条紧贴缩略图底沿；
+  `resolveLandscapeThumb(title, explicitBackdrop)` 从缓存补图。
+- ⚠️ 与 8.7 的 2:3 海报列表是**两套版式**：横图只属于观看历史，别把 2:3 规则套过来。
+
+**⑤ 横屏直播：挖孔避让 + 节目单药丸**（`MobileVideoPlayer.kt:950`）
+- `.displayCutoutPadding()` 只加在横屏沉浸式顶栏，顶栏不压物理边缘 / 摄像头；底栏右侧加
+  「节目单」拇指药丸按钮。10.7 横屏控制条定案不变。
+
+**⑥ TVBox 冷启动持久化恢复**（`TvBoxRepository.kt`）
+- `initFromCache()` 全程 `Dispatchers.IO`（数千频道 Gson 反序列化不阻塞冷启动 UI），从
+  `KEY_CACHED_SITES` 恢复站点；用 `userCleared` + `savedUrl` + `cachedSitesJson` 区分
+  「用户主动清空」与「从未配置」，**绝不伪造数据**。
+- 新增独立 `_isSubLoading` 订阅链接 Loading：**不要复用 `fetchRealVodData` 的 loading**
+  （会让弹窗按钮卡死）；清订阅时 `CategoryRowCache.clear()`。
+
+**⑦ 搜索页 Tonal 轻量化 + 双源**（`SearchScreen.kt` 改 1089 行）
+- 无边框极浅灰搜索框、高对比筛选标签（TMDB / TVBox 配置源）；`SearchServiceMode`、
+  `ServiceWarningBanner` / `ServiceUnavailableState` 把「没配 Key」与「服务不可用」分开，
+  `TmdbSearchResultRows` / `TmdbSearchPosterTile` 承接 TMDB 结果。
+
+**⑧ 构建 / CI / 发布卫生**
+- 新增 `.github/workflows/build.yml`：push `main` / PR / 手动触发 → JDK 17 +
+  `gradle/actions/setup-gradle@v4` → `assembleRelease --stacktrace` → 上传 release APK artifact。
+- `3457384`：`settings.gradle.kts` 里阿里云镜像改为**仅 `System.getenv("CI") == null` 时启用**，
+  CI runner 走 `google() / mavenCentral()` 官方源，修掉镜像拖慢 / 缺包。
+- `app/proguard-rules.pro` 新增 release 剥离 verbose / debug 日志；新 adaptive launcher icon
+  （foreground / background XML + xxhdpi PNG）；`app/build.gradle.kts` 3 行微调。
+
+**状态与不动清单**
+- 已提交并推送：`c852103` + `3457384`，`origin/main = HEAD = 3457384`。**15:30 批的真机验收状态
+  文档里没有记录**（APK 产物时间 15:16），待用户确认后才勾 ROADMAP / 写验收条。
+- 11-09 本轮**只补文档，代码零改动、未编译、未装机**；文档改动未提交（门禁，等用户明确「提交」）。
+- 不改：详情页 A/B 层级（第四章）、3D 陀螺仪（第五章）、下拉刷新（8.25）、演员页三层结构
+  （8.30~8.32）、TMDB 明文不入库（8.26）。
 
 ---
 
@@ -1030,7 +1112,7 @@ cd /Users/damon/Documents/MobileBox && ./gradlew assembleDebug
 **已知问题**
 1. ~~设置页「MPV 高性能解码内核」开关是纯 UI 占位~~ —— **已彻底清除，2026-11-07 19:0x 提交 `c9bea6b`**。演进是两段：`a5d8044` 先把假开关降级成「只读状态行」（固定 Media3 ExoPlayer + 徽章），用户随后指出「既然固定，为什么要在设置里占一行」；`c9bea6b` 把该行整块删除，卡片由「播放内核与视频增强」改名「播放设置」，只剩画中画小窗、后台播放两个真开关。**结论：设置页不应出现不可配置的常量**，内核信息只保留在文档与代码注释里。真双核（Step 3.1）用户已明确跳过；若将来要做，得先引入 IJK / MPV 依赖与 `Player` 抽象层，届时再加回真开关。
 2. 中间调海报（条带内明暗混杂）字色只能取对比度更好的一侧，个别字仍会偏糊。
-3. ~~演职人员、剧照仍是测试数据占位~~ —— **已接 TMDB 真刮削，2026-11-08 02:45 验收通过**（见 8.16 / 8.26~8.33）。剩余：**预告片未接入**，要做需补 `/3/{type}/{id}/videos` 与播放入口；演职人员只做 cast + 主要 crew，不展示全部幕后名单。
+3. ~~演职人员、剧照仍是测试数据占位~~ —— **已接 TMDB 真刮削，2026-11-08 02:45 验收通过**（见 8.16 / 8.26~8.33）。剩余：**预告片未接入**（11-09 复核：`data/tmdb` 与 `ui/detail` 仍无 `/videos`、`trailer` 相关代码），要做需补 `/3/{type}/{id}/videos` 与播放入口；演职人员只做 cast + 主要 crew，不展示全部幕后名单。
 4. **手势单击有 ~300ms 延迟**（`onDoubleTap` 的 Compose 固有行为，见 10.1）。**10:11 / 10:13 用户两次确认自测无此延迟，不排期**；若日后觉得钝，保底方案是改手写 tap 检测（单击立即响应、双击撤销上一次 toggle）。
 5. **Step 3.2 手势 / Step 3.3 前半 PiP / 跨站聚合已于 2026-11-07 逐条真机验收通过**（用户 18:2x 明确「验证通过」），ROADMAP 对应条目已勾。原记录的「未实测」作废。
 6. 首页部分海报偶发灰底不显示（图片 CDN 问题，查 `MB-IMG`）。
