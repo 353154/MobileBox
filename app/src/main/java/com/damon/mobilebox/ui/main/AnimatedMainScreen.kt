@@ -107,10 +107,8 @@ import com.damon.mobilebox.ui.category.TmdbCategoryScreen
 import com.damon.mobilebox.ui.profile.ProfileScreen
 import com.damon.mobilebox.ui.profile.WatchListType
 import com.damon.mobilebox.ui.search.SearchScreen
-import com.damon.mobilebox.ui.player.PlayerDetailScreen
 import com.damon.mobilebox.ui.player.MobileVideoPlayer
 import com.damon.mobilebox.ui.player.VideoDetailData
-import com.damon.mobilebox.ui.player.VideoEpisode
 import com.damon.mobilebox.ui.components.TvBoxSubscriptionDialog
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.tvbox.EpgPrograms
@@ -118,7 +116,6 @@ import com.damon.mobilebox.data.tvbox.EpgSlot
 import com.damon.mobilebox.data.tvbox.LiveChannel
 import com.damon.mobilebox.data.tvbox.TvBoxSite
 import com.damon.mobilebox.data.watch.WatchStore
-import com.damon.mobilebox.ui.detail.MovieDetailScreen
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -182,10 +179,8 @@ fun AnimatedMainScreen(
 
     // 首页（第 1 页）现在是纯 TMDB 内容：轮播 / 榜单的加载与下拉刷新全部由
     // TmdbHomeContent 自己持有，这里不保存任何首页状态，也不再渲染顶部栏。
-    // 当前正在浏览的沉浸式高斯模糊详情页
-    var selectedMovieDetail by remember { mutableStateOf<VideoDetailData?>(null) }
-    // 当前正在播放的影片与具体分集 (非空时拉起 PlayerDetailScreen)
-    var currentPlayingEpisode by remember { mutableStateOf<Pair<VideoDetailData, VideoEpisode>?>(null) }
+    // 详情页与点播播放统一走 NavHost 路由；此处不再保留沉浸式详情 / 独立播放页状态。
+    // 旧的 PlayerDetailScreen + selectedMovieDetail / currentPlayingEpisode 死链已于 14:0x 清除，见 HANDOVER 8.43。
 
     // 全局自适应极简提示弹窗状态
     var toastMessage by remember { mutableStateOf<String?>(null) }
@@ -205,35 +200,6 @@ fun AnimatedMainScreen(
 
     ModernBackgroundContainer {
             when {
-                currentPlayingEpisode != null -> {
-                    BackHandler {
-                        currentPlayingEpisode = null
-                    }
-                    PlayerDetailScreen(
-                        videoData = currentPlayingEpisode!!.first,
-                        initialEpisode = currentPlayingEpisode!!.second,
-                        onBackClick = { currentPlayingEpisode = null },
-                        onShowToast = { toastMessage = it }
-                    )
-                }
-                selectedMovieDetail != null -> {
-                    BackHandler {
-                        selectedMovieDetail = null
-                    }
-                    if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                        MovieDetailScreen(
-                            movieId = selectedMovieDetail!!.id,
-                            videoData = selectedMovieDetail!!,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedVisibilityScope = animatedVisibilityScope,
-                            onBack = { selectedMovieDetail = null },
-                            onPlayEpisode = { episode ->
-                                currentPlayingEpisode = Pair(selectedMovieDetail!!, episode)
-                            },
-                            onShowToast = { toastMessage = it }
-                        )
-                    }
-                }
                 showSettingsScreen -> {
                     BackHandler {
                         showSettingsScreen = false

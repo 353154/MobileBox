@@ -203,7 +203,6 @@ fun MovieDetailScreen(
     resumePositionMs: Long = 0L,
     /** 从观看历史进入时要自动起播的集数；>0 才会触发自动播放。 */
     resumeEpisodeId: Int = 0,
-    onPlayEpisode: (VideoEpisode) -> Unit = {},
     onShowToast: (String) -> Unit = {},
     /**
      * 点头像展开演员作品时间轴：`(personId, name)`。
@@ -1191,7 +1190,6 @@ fun MovieDetailScreen(
                                             selectedId = selectedEpisodeId,
                                             onClick = { ep ->
                                                 startPlayback(ep)
-                                                onPlayEpisode(ep)
                                             }
                                         )
                                     } else {
@@ -1205,7 +1203,6 @@ fun MovieDetailScreen(
                                             onToggleFavorite = toggleFavorite,
                                             onClick = { ep ->
                                                 startPlayback(ep)
-                                                onPlayEpisode(ep)
                                             }
                                         )
                                     }
@@ -1316,7 +1313,6 @@ fun MovieDetailScreen(
                                                 val firstEp = currentRoute.episodes.firstOrNull()
                                                 if (firstEp != null) {
                                                     startPlayback(firstEp)
-                                                    onPlayEpisode(firstEp)
                                                 }
                                             },
                                             shape = RoundedCornerShape(26.dp),
@@ -1377,7 +1373,6 @@ fun MovieDetailScreen(
                                         selectedId = selectedEpisodeId,
                                         onClick = { ep ->
                                             startPlayback(ep)
-                                            onPlayEpisode(ep)
                                         }
                                     )
                                 }
@@ -1393,7 +1388,6 @@ fun MovieDetailScreen(
                                         onToggleFavorite = toggleFavorite,
                                         onClick = { ep ->
                                             startPlayback(ep)
-                                            onPlayEpisode(ep)
                                         }
                                     )
                                 }
@@ -1547,7 +1541,6 @@ fun MovieDetailScreen(
                         selectedId = selectedEpisodeId,
                         onSelect = { ep ->
                             startPlayback(ep)
-                            onPlayEpisode(ep)
                         },
                         onDismiss = { showQuickEpisodeDialog = false }
                     )
@@ -1558,7 +1551,7 @@ fun MovieDetailScreen(
                 // 少一层 M3 TopAppBar 也顺手减掉首次组合与一层离屏绘制。
 
                 // 5. 播放层已并入 A 层（原地播放）：不再弹出独立全屏播放页。
-                //    PlayerDetailScreen 仍保留文件与横屏分支，但详情页不再调用它。
+                //    旧的独立播放页壳 PlayerDetailScreen 已于 14:0x 全量收尾时删除（不可达死链）。
             }
         }
     }

@@ -168,7 +168,7 @@ fun MobileVideoPlayer(
      */
     initialPositionMs: Long = 0L,
     // ---- 全屏 / 半屏控制面板（P0）----
-    // 每个参数都带默认值：直播页、横屏独立播放页、PlayerDetailScreen 三条调用链零改动、不回归。
+    // 每个参数都带默认值：直播页、横屏全屏两条调用链零改动、不回归（旧独立播放页壳已删除）。
     /** 当前线路的全部剧集，供全屏内选集与上一集/下一集使用。空则不显示入口。 */
     episodeOptions: List<VideoEpisode> = emptyList(),
     /** 全部可用播放线路，供全屏内切源使用。空则不显示入口。 */

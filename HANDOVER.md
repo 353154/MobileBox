@@ -1,7 +1,7 @@
 # MobileBox 交接与开发维护文档
 
-> **文档版本**：v3.40（11-09 13:56 **用户验收通过**：播放器 P1 六项 + PiP 菜单残留 / 跳过片头片尾「当前时间」两条订正 · 8.41 / 8.42 · 已勾 ROADMAP、补 CHANGELOG，三个文件随本次提交入库并推送；延续 8.42 最终版）
-> **更新时间**：2026-11-09 13:56
+> **文档版本**：v3.41（11-09 14:05 **全量收尾**：预告片验收口径对齐 ROADMAP + 删除 `PlayerDetailScreen` 不可达死链 · 8.43 · **P2 待重新排期，尚未开工**；延续 8.42 / v3.40 最终版）
+> **更新时间**：2026-11-09 14:05
 > **分支**：`main` ｜ **远端**：`https://github.com/353154/MobileBox.git`（私有仓库 Private）
 > **当前规模**：64 个 Kotlin 文件，约 21k 行
 > **安全声明**：GitHub 远端仓库代码纯净无任何内置配置/私有Token，凭据仅在本地 `local.properties` 自用注入或在 App 内由用户自行配置。
@@ -28,7 +28,7 @@
 | :--- | :--- |
 | UI | 单 Activity + Compose + Navigation，五大 Tab（首页/分类/直播/设置/我的）由 `HorizontalPager` 承载；搜索页与详情页是独立路由 |
 | 主题 | 默认 / 动态取色 / 自定义 HSV 色盘，深浅双模式，`DataStore` 持久化。深色 `background #0D1117` / `surface #161B22`，浅色 `background #F2F2F7` / `surface #FFFFFF`（`AppTheme.kt` 为准，文档旧版写的 `#0E121A` 是错的） |
-| 播放 | **Media3 ExoPlayer 单内核**。点播已在详情页内做**原地播放**（不跳独立播放页，见 10.4）；直播 / 横屏仍用 `PlayerDetailScreen` 全屏层。全屏手势（亮度/音量/Seek/双击暂停）+ 画中画 PiP 见第十章。设置页「播放设置」卡片里只有**画中画小窗**与**后台播放**两个真开关（`PlaybackSettings`，见 8.10）；内核**不可配置**，设置页不再有任何内核相关条目（假开关与只读行均已删除，见已知问题 1） |
+| 播放 | **Media3 ExoPlayer 单内核**。点播已在详情页内做**原地播放**（不跳独立播放页，见 10.4）；直播 / 横屏与点播共用同一个 `MobileVideoPlayer` 层，按带默认值参数接入。旧的独立播放页壳 `PlayerDetailScreen` 是永不可达死链，**14:05 已删除**（见 8.43；历史章节里「直播 / 横屏仍用 PlayerDetailScreen」的描述全部作废）。全屏手势（亮度/音量/Seek/双击暂停）+ 画中画 PiP 见第十章。设置页「播放设置」卡片里只有**画中画小窗**与**后台播放**两个真开关（`PlaybackSettings`，见 8.10）；内核**不可配置**，设置页不再有任何内核相关条目（假开关与只读行均已删除，见已知问题 1） |
 | 直播 | 频道分组 + 静音预拉流高斯模糊预览 + Bing 动态壁纸 + EPG 节目单 + 同频道多线路自动切换 |
 | 数据 | 纯客户端直连，无后端；`TvBoxParser` 解析订阅，`TvBoxRepository` 统一状态源 |
 | 依赖注入 | Hilt |
@@ -55,7 +55,8 @@
 | `ui/components/HorizontalScrollFadingEdge.kt` | 横向滚动双向渐隐 | 按可滚方向动态 |
 | `ui/player/MobileVideoPlayer.kt` | **点播/直播播放层**：ExoPlayer 封装 + 直播多线路自动切换状态机 + 全屏手势 + 手势 HUD + 加载态 / 失败上报 | 切换相关状态不能 `remember(streamUrl)`，见 3.1；手势性能结构见 10.1；新增 4 个受控参数与判重坑见 10.5 |
 | `ui/player/PipController.kt` | 画中画状态与参数（playerActive / 画面比例 / visibleRoute 校验） | 见 10.2 |
-| `ui/player/PlayerDetailScreen.kt` · `PlayerModels.kt` | 播放页外壳与数据模型（**点播已不走这里**，只剩直播 / 横屏） | 控制按钮用 M3 原生；竖屏 `statusBarsPadding`，PiP 时强制 `fillMaxSize`；`VideoRoute.displayName()` 是播放源名称唯一出口 |
+| `ui/player/PlayerModels.kt` | 播放数据模型：`VideoEpisode` / `VideoRoute` / `VideoDetailData` | `VideoRoute.displayName()` 是播放源名称唯一出口；`VideoDetailData` 被解析层 / 仓库 / 观影记录 / 详情页广泛引用，**不可删**。`createFromMovie()` 是详情页「查无任何数据」时的兜底 mock，属既有行为，未动 |
+| ~~`ui/player/PlayerDetailScreen.kt`~~ | **已删除**（14:05 全量收尾） | 旧独立播放页壳，唯一调用点在 `AnimatedMainScreen` 的永不可达分支；连同 `PlayerActionButton` 一并移除，见 8.43 |
 | `data/tvbox/TvBoxParser.kt` | 订阅 JSON / M3U / XMLTV 解析 | EPG 三种格式都在这里 |
 | `data/tvbox/TvBoxRepository.kt` | **唯一数据源**（列表/详情/EPG/全站搜索/选中站点） | `cacheInitialized` 保证 `initFromCache` 幂等，见 7.2；首启自动订阅见 8.5 |
 | `data/watch/WatchStore.kt` | 追剧收藏 / 播放历史（**独立** `watch_prefs` DataStore + 共享 StateFlow） | 见 8.6；不要复用订阅或主题的 DataStore；`importBackup()` 是 WebDAV 合并的唯一写入口 |
@@ -980,7 +981,7 @@ B 层全透明、时间轴行、X/IG 跳转全部未动。待入库文件复核�
 
 ---
 
-### 8.36 预告片接回（2026-11-09 10:19~10:49，Agent 自测，待用户验收）
+### 8.36 预告片接回（2026-11-09 10:19~10:49；**用户已真机验收通过，ROADMAP 已勾**；14:05 收尾订正文案）
 
 用户 10:19 三条指令：①「所有的代码都验收过了吗」②「提交」③「改一下，改完你测试给我结果」。
 ③ 承接上一轮推荐的预告片接入，**并明确授权 Agent 自测**（覆盖 10:17 前「不自测」的硬规则，
@@ -1189,6 +1190,26 @@ B 层全透明、时间轴行、X/IG 跳转全部未动。待入库文件复核�
 - **编译中间错误（留档）**：`SettingsChipRow` 新增参数一度放在 `onSelect` 之后，导致 4 处 trailing lambda 被绑到 `onPickCurrent` 上（`No value passed for parameter 'onSelect'`）。**`onSelect` 必须保持为签名最后一个参数**，新参数放它前面并用命名参数传。
 - **改动文件**：`MobileVideoPlayer.kt`、`PlayerMenuPanel.kt`（连同 8.41 未提交的修复一起）。`assembleDebug` BUILD SUCCESSFUL + `adb install -r` Success，logcat 无 FATAL / ANR。**13:56 用户验收通过**：三个文件（`HANDOVER.md` + 两个 kt）随本次提交入库并推送，ROADMAP 已勾、CHANGELOG 已补。
 
+### 8.43 全量收尾：文档口径对齐 + 不可达死链清理（2026-11-09 14:05，用户选择「先全量收尾再开 P2」）
+
+> 用户 14:05 指令「所有的代码都要收，开 p2」，在三选一里选了 **「先全量收尾再开 P2」**：先把文档口径、死代码、遗留项收编成一个干净提交，再重新排期 P2。**P2 本轮未开工**，弹幕数据源定为第三方弹幕 API，真机自测授权沿用上一轮。
+
+- **① 文档口径对齐（不是重新验收）**：8.36 标题与第十二章已知问题 3 仍写预告片「待用户验收」，而 ROADMAP「补充迭代【预告片接回】」早已标 `- [x] 用户真机验收通过`。以 ROADMAP 为准，把 HANDOVER 两处统一订正为「用户已验收、ROADMAP 已勾」；CHANGELOG 13:56 节里那条「文档口径待核」同步改为已修。**没有改动任何预告片代码，也没有把未验收的东西勾成已验收。**
+- **② 死链判定（关键，别把文件加回来）**：
+  1. `AnimatedMainScreen.selectedMovieDetail` 全项目**只有 `= null` 赋值**，没有任何非 null 写入 → `selectedMovieDetail != null` 分支恒假；
+  2. `currentPlayingEpisode` 只在这个恒假分支里被赋值 → `currentPlayingEpisode != null` 分支同样恒假；
+  3. 因此 `PlayerDetailScreen` 的**唯一调用点不可达**；`PlayerDetailScreen.kt` 导出的 `PlayerDetailScreen` / `PlayerActionButton` 两个 composable 也只在该文件内部与死分支被引用；
+  4. `AppNavigation` 两处 `MovieDetailScreen(...)` **都不传 `onPlayEpisode`**（默认 `{}`），所以详情页里 6 处 `onPlayEpisode(ep)` 全是 no-op。
+- **③ 清理清单**
+  - `git rm ui/player/PlayerDetailScreen.kt`（19KB，连同 `PlayerActionButton` 一起移除）。
+  - `AnimatedMainScreen.kt`：删 `selectedMovieDetail` / `currentPlayingEpisode` 两个 state、`when` 里两个死分支、3 个无用 import（`PlayerDetailScreen` / `VideoEpisode` / `MovieDetailScreen`）；保留 `onNavigateToDetail` 与两个 shared-transition 参数（搜索页与分类页仍在用）。
+  - `MovieDetailScreen.kt`：删 `onPlayEpisode` 参数与 6 处调用，订正第 5 条播放层注释。**只删 no-op，不动 A/B 层级、原地播放、共享转场、选集与自动接力。**
+  - `MobileVideoPlayer.kt`：顶部注释「三条调用链」订正为「直播页 / 横屏全屏两条」。
+- **④ 明确没动**：`PlayerModels.kt` 的 `VideoDetailData` / `VideoEpisode` / `VideoRoute` / `shortSiteName()` / `displayName()` 是核心数据模型（`TvBoxParser` / `TvBoxRepository` / `WatchStore` / `MovieDetailScreen` 都在用）；`VideoDetailData.createFromMovie()` 是详情页「查无任何数据」时的兜底 mock，属既有行为，按「不要改原来的逻辑」保留。
+- **⑤ 历史章节口径统一声明**：一~十二章里「直播 / 横屏仍用 `PlayerDetailScreen` 全屏层」「三条调用链零改动」「遗留播放页只接了收藏」等描述，**均以本条为准作废旧结论** —— 实际直播 / 横屏 / 点播共用同一个 `MobileVideoPlayer`，独立播放页壳从未被活路径调用。历史章节原文保留不改，避免抹掉当时的排障记录。
+- **⑥ 编译**：`assembleDebug` **BUILD SUCCESSFUL in 40s**，仅有既有的 2 条 unused parameter、4 条 AutoMirrored deprecation、2 条 Elvis / safe-call 警告，**无新增错误**。装机与真机结论见 CHANGELOG 14:05 条。
+- **⑦ 仍未收编 / 不能擅自收编**：ROADMAP「补充迭代【UI 轻量化 / 全屏体验 / 零配置安全隔离 / CI】」是 `- [ ] 未勾` 且注明「11-09 10:44 实测未验收且带回凭据回归」，**用户本轮没有说这批验收通过，保持未勾**；`docs/REFACTOR_ROADMAP.md` 里 Step 3.1 / 3.3 后半 / 3.4 / 4.x 等空项属未来排期，不是待收编遗留。
+
 ---
 
 ## 九、构建、部署与调试
@@ -1324,7 +1345,7 @@ cd /Users/damon/Documents/MobileBox && ./gradlew assembleDebug
 **已知问题**
 1. ~~设置页「MPV 高性能解码内核」开关是纯 UI 占位~~ —— **已彻底清除，2026-11-07 19:0x 提交 `c9bea6b`**。演进是两段：`a5d8044` 先把假开关降级成「只读状态行」（固定 Media3 ExoPlayer + 徽章），用户随后指出「既然固定，为什么要在设置里占一行」；`c9bea6b` 把该行整块删除，卡片由「播放内核与视频增强」改名「播放设置」，只剩画中画小窗、后台播放两个真开关。**结论：设置页不应出现不可配置的常量**，内核信息只保留在文档与代码注释里。真双核（Step 3.1）用户已明确跳过；若将来要做，得先引入 IJK / MPV 依赖与 `Player` 抽象层，届时再加回真开关。
 2. 中间调海报（条带内明暗混杂）字色只能取对比度更好的一侧，个别字仍会偏糊。
-3. ~~演职人员、剧照仍是测试数据占位~~ —— **已接 TMDB 真刮削，2026-11-08 02:45 验收通过**（见 8.16 / 8.26~8.33）。~~预告片未接入~~ —— **11-09 已接回并 Agent 自测通过**（`/3/{type}/{id}/videos` + B 层 `order = 5` 空槽，见 8.36），**待用户验收**。演职人员仍只做 cast + 主要 crew，不展示全部幕后名单。
+3. ~~演职人员、剧照仍是测试数据占位~~ —— **已接 TMDB 真刮削，2026-11-08 02:45 验收通过**（见 8.16 / 8.26~8.33）。~~预告片未接入~~ —— **11-09 已接回、Agent 自测通过且用户真机验收通过，ROADMAP 已勾**（`/3/{type}/{id}/videos` + B 层 `order = 5` 空槽，见 8.36；14:05 收尾订正了本条与 8.36 标题里遗留的「待用户验收」字样，不是重新验收）。演职人员仍只做 cast + 主要 crew，不展示全部幕后名单。
 4. **手势单击有 ~300ms 延迟**（`onDoubleTap` 的 Compose 固有行为，见 10.1）。**10:11 / 10:13 用户两次确认自测无此延迟，不排期**；若日后觉得钝，保底方案是改手写 tap 检测（单击立即响应、双击撤销上一次 toggle）。
 5. **Step 3.2 手势 / Step 3.3 前半 PiP / 跨站聚合已于 2026-11-07 逐条真机验收通过**（用户 18:2x 明确「验证通过」），ROADMAP 对应条目已勾。原记录的「未实测」作废。
 6. 首页部分海报偶发灰底不显示（图片 CDN 问题，查 `MB-IMG`）。
@@ -1345,7 +1366,8 @@ cd /Users/damon/Documents/MobileBox && ./gradlew assembleDebug
 **下一步（按 ROADMAP）**
 - **播放器 P0 全屏控制面板六项**：2026-11-09 12:2x 用户「验收通过」，已勾选 ROADMAP 并提交推送，见 8.38。
 - **播放器 P1 六项**（长按倍速 / 双击快进退 / 顶部网速与分辨率 / 音轨字幕 / 跳过片头片尾 / 直播 EPG）+ **13:52 两条反馈订正**（PiP 菜单残留、跳过片头片尾自定义时间）：**2026-11-09 13:56 用户「验收通过提交」**，ROADMAP 新增两条补充迭代并勾选、CHANGELOG 已补，`HANDOVER.md` / `MobileVideoPlayer.kt` / `PlayerMenuPanel.kt` 随本次提交入库并推送。主体代码此前已随 `8041385` 入库。见 8.41 / 8.42。
-- **P2 未开工**：解码 / 内核切换、时移回看、DLNA 投屏、弹幕、截图、应用内悬浮窗。DLNA / 离线缓存 / 分享属历史假功能，**不要加回**。
+- **全量收尾（14:05 完成）**：预告片验收口径对齐 ROADMAP、`PlayerDetailScreen` 不可达死链清理，见 8.43；ROADMAP 15:30 批仍按门禁保持未勾。
+- **P2 待重新排期（用户 14:05 拍板「先全量收尾再开 P2」，本轮未开工）**：解码 / 内核切换、时移回看、DLNA 投屏、弹幕、截图、应用内悬浮窗。**已定**：弹幕数据源走第三方弹幕 API、沿用 Agent 真机自测授权。**未定**：是否解禁 DLNA 投屏与双核解码（分别被 8.38「历史假功能不要加回」与「Step 3.1 用户已明确跳过」压着），以及六项全做还是只做能真闭环的功能。DLNA / 离线缓存 / 分享属历史假功能，**不要加回**（除非用户明确解禁）。
 - **阶段二已全部关闭**（Step 2.1 / 2.2 / 2.3 / 2.4 均验收通过）
 - **详情页原地播放 + 播放源自动接力 + 线路 chip 站点名**：2026-11-07 用户验收通过并已提交，见 10.4 / 10.5。
 - **单线路影片也显示播放源**：2026-11-07 用户验收通过，见 10.3；独立播放页（直播 / 横屏）维持原样，用户明确不改。
