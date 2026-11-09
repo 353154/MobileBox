@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -565,9 +566,9 @@ fun MobileVideoPlayer(
                 audioOverrides = audioOv
                 textTrackLabels = listOf("关闭字幕") + textLabels
                 textOverrides = textOv
-                // 换源后轨道表重建，选中态回到「自动 / 关闭字幕」，避免高亮停在旧下标
-                selectedAudioTrack = 0
-                selectedTextTrack = 0
+                // 不要在这里重置选中态：setOverrideForType 会再次触发 onTracksChanged，
+                // 一重置，用户刚选的音轨 / 字幕就会立刻跳回「关闭字幕」（真机实测）。
+                // 换源后下标越界由 applyAudioTrack / applyTextTrack 的 getOrNull 兜住，不会崩。
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -799,6 +800,9 @@ fun MobileVideoPlayer(
         if (PipController.isInPip) {
             areControlsVisible = false
             isChannelDrawerOpen = false
+            // 右侧菜单面板也必须关：只收控制条 / 换台抽屉时，菜单弹着按 Home 缩小成小窗，
+            // 小窗里显示的是选集 / 倍速 / 设置面板而不是视频画面（用户 13:34 反馈）。
+            playerMenu = PlayerMenu.None
             hideHint()
         }
     }
@@ -1181,7 +1185,7 @@ fun MobileVideoPlayer(
 
         // 自动切线路提示：顶部一条淡出胶囊，2.6s 后自动消失
         AnimatedVisibility(
-            visible = switchNotice != null,
+            visible = switchNotice != null && !PipController.isInPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -1250,7 +1254,7 @@ fun MobileVideoPlayer(
             // 右侧面板打开时整条控制条收起：否则底栏那排按钮会从半透明面板底部透出来，
             // 看起来像面板里混进了一行不属于它的文字（11-09 真机实测）。
             visible = areControlsVisible && !isChannelDrawerOpen && !isLocked &&
-                playerMenu == PlayerMenu.None &&
+                playerMenu == PlayerMenu.None && !PipController.isInPip &&
                 playbackError == null && fatalError == null && hasFirstFrame,
             enter = fadeIn(),
             exit = fadeOut(),
@@ -1695,14 +1699,18 @@ fun MobileVideoPlayer(
         }
 
         // 4. 全屏 / 半屏共用控制面板：右侧抽屉，从右滑入
+        // PiP 小窗里只留视频：visible 置 false 会走 ~300ms 退出动画，窗口缩小期间仍可能
+        // 把菜单留在小窗上，所以整层再加一个即时 alpha 门控（用户 13:34 反馈）。
         AnimatedVisibility(
-            visible = playerMenu != PlayerMenu.None && !isLocked,
+            visible = playerMenu != PlayerMenu.None && !isLocked && !PipController.isInPip,
             enter = slideInHorizontally { it } + fadeIn(),
             exit = slideOutHorizontally { it } + fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = if (PipController.isInPip) 0f else 1f },
                 contentAlignment = Alignment.CenterEnd
             ) {
                 PlayerMenuPanel(
@@ -1753,13 +1761,17 @@ fun MobileVideoPlayer(
                     onIntroSkipChange = { introSkipSec = it; persistAdvanced() },
                     onOutroSkipChange = { outroSkipSec = it; persistAdvanced() },
                     onLongPressSpeedChange = { longPressSpeed = it; persistAdvanced() },
-                    onDoubleTapSeekChange = { doubleTapSeekSec = it; persistAdvanced() }
+                    onDoubleTapSeekChange = { doubleTapSeekSec = it; persistAdvanced() },
+                    // 「当前时间」选项要读实时进度；只在设置面板打开时传，避免其它面板每秒重组。
+                    currentPositionMs = if (playerMenu == PlayerMenu.Settings) currentPosition else 0L,
+                    durationMs = duration
                 )
             }
         }
 
         // 5. 锁屏态：整屏只剩左上角一枚解锁按钮，控制条 / 手势 / 双击已全部屏蔽
-        if (isLocked) {
+        // PiP 小窗里连这枚解锁按钮也不留，锁态本身保留，回到全屏会恢复。
+        if (isLocked && !PipController.isInPip) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -1793,7 +1805,7 @@ fun MobileVideoPlayer(
 
         // 6. 横屏全屏电视直播：左侧滑动/轻点半透明换台抽屉
         AnimatedVisibility(
-            visible = isLandscape && isLive && isChannelDrawerOpen,
+            visible = isLandscape && isLive && isChannelDrawerOpen && !PipController.isInPip,
             enter = slideInHorizontally { -it } + fadeIn(),
             exit = slideOutHorizontally { -it } + fadeOut(),
             modifier = Modifier
@@ -1802,7 +1814,9 @@ fun MobileVideoPlayer(
                 .align(Alignment.CenterStart)
         ) {
             Surface(
-                color = Color(0xF210141D),
+                // 节目单是密集文字列表，抽屉必须全不透明：留 5% 透明度会让
+                // 背后的直播画面透进来，白字压在亮色画面上读不清（真机实测）。
+                color = Color(0xFF10141D),
                 shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
                 shadowElevation = 16.dp,
                 modifier = Modifier
@@ -2068,8 +2082,24 @@ fun MobileVideoPlayer(
                                 }
                             }
                             else -> {
-                                val nowMillis = System.currentTimeMillis()
+                                // 当前时间定时刷新，跨整点后「正在播」高亮会自动跟到下一档。
+                                val nowMillis by produceState(initialValue = System.currentTimeMillis()) {
+                                    while (true) {
+                                        delay(30_000)
+                                        value = System.currentTimeMillis()
+                                    }
+                                }
+                                val epgListState = rememberLazyListState()
+                                // 主流 TVBox EPG 打开即定位到当前时段：全天几百档，
+                                // 从 00:00 开始让用户手滚到 13:21 完全不可用。
+                                LaunchedEffect(slots) {
+                                    val index = slots.indexOfFirst {
+                                        System.currentTimeMillis() in it.startMillis until it.endMillis
+                                    }
+                                    if (index > 0) epgListState.scrollToItem(index)
+                                }
                                 LazyColumn(
+                                    state = epgListState,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(horizontal = 10.dp),

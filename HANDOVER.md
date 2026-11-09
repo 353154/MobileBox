@@ -1,7 +1,7 @@
 # MobileBox 交接与开发维护文档
 
-> **文档版本**：v3.37（11-09 12:57 TMDB图片境内CDN直连与播放页快速选集 · 8.39 & 8.40 · 用户真机验收通过）
-> **更新时间**：2026-11-09 12:57
+> **文档版本**：v3.40（11-09 13:56 **用户验收通过**：播放器 P1 六项 + PiP 菜单残留 / 跳过片头片尾「当前时间」两条订正 · 8.41 / 8.42 · 已勾 ROADMAP、补 CHANGELOG，三个文件随本次提交入库并推送；延续 8.42 最终版）
+> **更新时间**：2026-11-09 13:56
 > **分支**：`main` ｜ **远端**：`https://github.com/353154/MobileBox.git`（私有仓库 Private）
 > **当前规模**：64 个 Kotlin 文件，约 21k 行
 > **安全声明**：GitHub 远端仓库代码纯净无任何内置配置/私有Token，凭据仅在本地 `local.properties` 自用注入或在 App 内由用户自行配置。
@@ -1145,6 +1145,50 @@ B 层全透明、时间轴行、X/IG 跳转全部未动。待入库文件复核�
   - **超长剧集分段定位**：当集数大于 30 集时，顶部自动生成 `1-30`、`31-60`... 分段区间 Chips，点击平滑滚动直达；
   - **即选即播**：点击任意集后弹窗立即关闭，播放器原地无缝切换起播对应集。
 
+### 8.41 播放器 P1 六项（2026-11-09 13:30 Agent 真机自测，**13:56 用户验收通过**）
+
+> 依据用户「参考市面主流 TVBox 播放器，不要按交接文档待办」的口径排期，P0 见 8.38。
+> 本轮用户明确授权「在手机上做好测试，考虑功能可用性、稳定性、UI 布局合理」，故由 Agent 完成真机自测。
+
+- **改动文件**
+  - 新增 `ui/player/PlayerAdvancedSettings.kt`：`player_advanced_prefs` 独立 SharedPreferences，四项标量（跳过片头 / 跳过片尾秒数、长按倍速、双击快进退秒数），不碰 `watch_prefs` / `search_prefs`。
+  - `ui/player/PlayerMenuPanel.kt`：面板扩为 6 个 Tab（选集 / 线路 / 倍速 / 比例 / 轨道 / 设置），新增音轨字幕面板与播放设置面板（可滚动，四组档位全部可达）。
+  - `ui/player/MobileVideoPlayer.kt`：六项能力全部接在既有播放器上，直播 / 横屏独立页 / `PlayerDetailScreen` 三条调用链用带默认值参数，零改动。
+  - `data/tvbox/EpgPrograms.kt`：补 `formatList` 供频道抽屉每行显示「正在播 / 稍后」。
+- **六项落地与真机结论**（真机 `3B1F67EA9BBUHK76`，点播用《你好，星期六》522 集、直播用 CCTV-1）
+  1. **双击左右分区快退 / 快进**：横屏点播左右各 35% 双击 ±10s，中间 30% 保留双击暂停；竖屏与直播维持原行为。真机右区 01:39→01:50、左区 09:07→08:58，HUD 同步显示目标时间。
+  2. **长按临时倍速**：横屏点播长按 2.0x（可设 2.0 / 2.5 / 3.0x），松手恢复常态倍速。HUD「长按倍速 2.0x · 松手恢复」出现/消失均验证。
+  3. **顶部状态行**：横屏标题下显示系统时间 / 电量 / 真实视频分辨率 / 实时网速。点播 `15:08 · 100% · 1920×1080 · 1.2→5.0 MB/s`，直播 `13:21 · 100% · 1280×720 · 545 B/s`，数值真实刷新。
+  4. **音轨与字幕真切换**：走 `TrackSelectionParameters.setOverrideForType`，列表来自 `currentTracks`，无轨道明确写「列表为空说明片源未内嵌该轨道，客户端不生成假选项」，不造假选项。
+  5. **跳过片头 / 片尾**：独立于播放器的四个档位（不启用 / 30 / 60 / 90 / 120 / 180s），片头按钮真 `seekTo`，片尾按钮真换下一集。真机 90s 片头跳到 01:30；180s 片尾从 `20220312` 换到 `20220319` 且 00:00 起播；设置重启后保留。
+  6. **直播 EPG 节目单**：横屏左侧抽屉接现成的 `EpgGlobalSource`（XMLTV 流式解析 + 按天缓存），新增「频道列表 / 节目单」两个 Tab；节目单显示当前频道全天时间轴，正在播那档高亮并标「正在播」，打不开数据时明确写「源站未提供 EPG 数据」。真机首屏即定位到 `13:07–13:54 小城良方(14)`，与直播页「当前节目 / 稍后」一致。
+- **自测发现并修掉的问题**
+  1. 长按倍速最初挂了额外 `pointerInput` 观察器 → **吞掉整条 `onTap` / 控制条按钮点击链**；改 `onPress + tryAwaitRelease()` 仍吞点击。最终定案：**走 Compose 标准 `onLongPress`**，恢复交给 `onTap` / `onDoubleTap` / `onDrag*` 任一后续手势 + 15s 兜底，点击链完全恢复。❌ 不要再挂观察器或用 `onPress`。
+  2. `setOverrideForType` 会再次触发 `onTracksChanged`，回调里重置 `selectedTextTrack = 0` 导致刚选的字幕立刻跳回「关闭字幕」→ **删掉回调里的重置**，换源越界由 `applyAudioTrack` / `applyTextTrack` 的 `getOrNull` 兜住。关闭面板重开高亮保持已验证。
+  3. 节目单列表从 00:00 开始且不自动定位，13:21 需手滚上百档 → `rememberLazyListState` + `LaunchedEffect(slots) scrollToItem(当前档)`；`nowMillis` 用 `produceState` 每 30s 刷新，跨整点高亮自动跟随。
+  4. 抽屉 `Color(0xF210141D)` 留 5% 透明度，密集文字下直播亮画面会透进来 → 改全不透明 `Color(0xFF10141D)`。
+  5. 设置面板提示文案过长被裁 → 精简为「列表为空说明片源未内嵌该轨道，客户端不生成假选项」。
+- **稳定性**：多次 `assembleDebug` BUILD SUCCESSFUL + `adb install -r` Success；logcat 全程无 FATAL / ANR / 进程死亡；横竖屏反复切换、换源、换集、设置面板滚动、EPG 加载均无卡顿黑屏。
+- **✅ Git 状态（门禁已关闭）**：P1 主体代码在开发期间被另一条流程的提交 `8041385`（TMDB CDN 直连 + 播放页快速选集，已推送）**顺带一并提交入库**，当时尚未走 P1 验收门禁；剩余 2 个文件的 5 处真机修复（`MobileVideoPlayer.kt` 轨道选中态不重置 / EPG 自动定位与定时刷新 / 抽屉不透明，`PlayerMenuPanel.kt` 提示文案）连同 8.42 两条订正，在 **2026-11-09 13:56 用户「验收通过提交」后随本次提交一并入库并推送**；ROADMAP 已勾、CHANGELOG 已补。本条保留 Git 的特殊来路说明，避免后续 Agent 误判「P1 只有两个文件」。
+
+### 8.42 PiP 菜单残留与跳过片头片尾自定义时间（2026-11-09 13:52 真机自测，**13:56 用户验收通过**）
+
+> 用户 13:34 两条反馈：①「菜单弹出来的时候用户退出，进入画中画的时候，页面会显示菜单内容，并不是视频画面」；
+> ②「跳过视频片头片尾功能，没有用户自定义时间，可以加上当前时间选项」。
+
+- **① PiP 只留视频（根因）**：`PipController.kt` 的架构注释早已写明「进 PiP 时隐藏控制条与选集面板」，但 `MobileVideoPlayer.kt` 的 `LaunchedEffect(PipController.isInPip)` 只收了 `areControlsVisible` 与 `isChannelDrawerOpen`，**漏了 `playerMenu`**；菜单层本身也没有 PiP 门控。菜单开着按 Home 时，小窗里留下的就是右侧面板。
+  - 修法（统一门控，不碰播放器换源 / 手势链路）：`LaunchedEffect` 里补 `playerMenu = PlayerMenu.None`；控制条、右侧面板、锁屏解锁按钮、换台抽屉、自动切线路提示五处显示条件都加 `!PipController.isInPip`；右侧面板再叠一层 `Modifier.graphicsLayer { alpha = if (PipController.isInPip) 0f else 1f }` —— 因为 `AnimatedVisibility` 的 ~300ms 退出动画正好覆盖窗口缩小过程，只靠 `visible=false` 仍会把菜单留在小窗上（**这点别退回**）。
+  - 真机：菜单开着按 Home → 桌面右下角 PiP 小窗显示**视频画面**，无菜单残留；返回全屏菜单已关闭、锁态保留。
+- **② 跳过片头 / 片尾「当前时间」自定义**：原 `PlayerAdvancedOptions.skipSeconds` 只有 `0/30/60/90/120/180` 六档。现在 `PlayerMenuPanel` 接收 `currentPositionMs` / `durationMs`（只在设置面板打开时传实时进度，其它面板不跟着每秒重组），两组各加一枚独立按钮：
+  - 片头按钮显示 `当前 mm:ss`，点击把**此刻进度**写入 `introSkipSec`；
+  - 片尾按钮显示 `距尾 mm:ss`，点击把 `duration - currentPosition` 写入 `outroSkipSec`；
+  - 值不在固定档位里时算「自定义」，所有预设 chip 取消高亮，按钮变 `自定义 Ns` 并高亮；值仍走 `player_advanced_prefs` 持久化，点「不启用」可取消。
+  - **UI 定案**：这枚按钮**必须单独占一行**。最初放在 `LazyRow` 末尾，六个固定档位已把 340dp 面板宽度占满，第 7 枚被挤出首屏要横滑才看得到（真机实测发现），已改为档位行下方独立按钮 +「点击设为跳过点」说明小字。
+  - 真机：点「当前 00:13」→ 按点击瞬间进度变「自定义 55s」且 90s 取消高亮；片尾「距尾 01:25:13」→「自定义 5077s」且 180s 取消高亮；自定义值确实驱动「跳过片头 / 片尾」按钮出现，点片尾按钮真的换集起播。
+  - **测试值已清理**：验证时在片头位置点了片尾的「当前时间」，写入过 `55s / 5077s` 极端值，已删除 `shared_prefs/player_advanced_prefs.xml` 并冷启，恢复默认 `0 / 0 / 2.0x / 10s`。
+- **编译中间错误（留档）**：`SettingsChipRow` 新增参数一度放在 `onSelect` 之后，导致 4 处 trailing lambda 被绑到 `onPickCurrent` 上（`No value passed for parameter 'onSelect'`）。**`onSelect` 必须保持为签名最后一个参数**，新参数放它前面并用命名参数传。
+- **改动文件**：`MobileVideoPlayer.kt`、`PlayerMenuPanel.kt`（连同 8.41 未提交的修复一起）。`assembleDebug` BUILD SUCCESSFUL + `adb install -r` Success，logcat 无 FATAL / ANR。**13:56 用户验收通过**：三个文件（`HANDOVER.md` + 两个 kt）随本次提交入库并推送，ROADMAP 已勾、CHANGELOG 已补。
+
 ---
 
 ## 九、构建、部署与调试
@@ -1299,7 +1343,9 @@ cd /Users/damon/Documents/MobileBox && ./gradlew assembleDebug
 > 详情页 B 层顶部安全区已于 2026-11-07 修复并验收（Step 2.3），见 4.3。
 
 **下一步（按 ROADMAP）**
-- **播放器 P0 全屏控制面板六项**：2026-11-09 12:2x 用户「验收通过」，已勾选 ROADMAP 并提交推送，见 8.38。**P1 正在开工**：长按倍速 / 双击快进退 / 顶部网速与分辨率 / 音轨字幕 / 跳过片头片尾 / 直播 EPG。
+- **播放器 P0 全屏控制面板六项**：2026-11-09 12:2x 用户「验收通过」，已勾选 ROADMAP 并提交推送，见 8.38。
+- **播放器 P1 六项**（长按倍速 / 双击快进退 / 顶部网速与分辨率 / 音轨字幕 / 跳过片头片尾 / 直播 EPG）+ **13:52 两条反馈订正**（PiP 菜单残留、跳过片头片尾自定义时间）：**2026-11-09 13:56 用户「验收通过提交」**，ROADMAP 新增两条补充迭代并勾选、CHANGELOG 已补，`HANDOVER.md` / `MobileVideoPlayer.kt` / `PlayerMenuPanel.kt` 随本次提交入库并推送。主体代码此前已随 `8041385` 入库。见 8.41 / 8.42。
+- **P2 未开工**：解码 / 内核切换、时移回看、DLNA 投屏、弹幕、截图、应用内悬浮窗。DLNA / 离线缓存 / 分享属历史假功能，**不要加回**。
 - **阶段二已全部关闭**（Step 2.1 / 2.2 / 2.3 / 2.4 均验收通过）
 - **详情页原地播放 + 播放源自动接力 + 线路 chip 站点名**：2026-11-07 用户验收通过并已提交，见 10.4 / 10.5。
 - **单线路影片也显示播放源**：2026-11-07 用户验收通过，见 10.3；独立播放页（直播 / 横屏）维持原样，用户明确不改。

@@ -105,6 +105,9 @@ fun PlayerMenuPanel(
     outroSkipSec: Int = 0,
     longPressSpeed: Float = 2f,
     doubleTapSeekSec: Int = 10,
+    // 「当前时间」自定义跳过点需要的实时播放进度（只在设置面板打开时由播放器传入）
+    currentPositionMs: Long = 0L,
+    durationMs: Long = 0L,
     onIntroSkipChange: (Int) -> Unit = {},
     onOutroSkipChange: (Int) -> Unit = {},
     onLongPressSpeedChange: (Float) -> Unit = {},
@@ -248,6 +251,8 @@ fun PlayerMenuPanel(
                     outroSkipSec = outroSkipSec,
                     longPressSpeed = longPressSpeed,
                     doubleTapSeekSec = doubleTapSeekSec,
+                    currentPositionMs = currentPositionMs,
+                    durationMs = durationMs,
                     onIntroSkipChange = onIntroSkipChange,
                     onOutroSkipChange = onOutroSkipChange,
                     onLongPressSpeedChange = onLongPressSpeedChange,
@@ -337,7 +342,7 @@ private fun TrackPanel(
             TrackOptionRow(textLabels[index], index == selectedText) { onSelectText(index) }
         }
         item {
-            SmallHint("HLS / MP4 片源通常不带内嵌字幕与多音轨，列表为空属于片源本身限制")
+            SmallHint("列表为空说明片源未内嵌该轨道，客户端不生成假选项")
         }
     }
 }
@@ -393,12 +398,19 @@ private fun AdvancedSettingsPanel(
     outroSkipSec: Int,
     longPressSpeed: Float,
     doubleTapSeekSec: Int,
+    currentPositionMs: Long,
+    durationMs: Long,
     onIntroSkipChange: (Int) -> Unit,
     onOutroSkipChange: (Int) -> Unit,
     onLongPressSpeedChange: (Float) -> Unit,
     onDoubleTapSeekChange: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // 固定档位之外的整数都算「用户自定义」，此时所有预设 chip 都不高亮，
+    // 由末尾那枚「当前时间」chip 显示已设值。
+    val introCustom = introSkipSec !in PlayerAdvancedOptions.skipSeconds
+    val outroCustom = outroSkipSec !in PlayerAdvancedOptions.skipSeconds
+    val remainMs = (durationMs - currentPositionMs).coerceAtLeast(0L)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -407,16 +419,22 @@ private fun AdvancedSettingsPanel(
     ) {
         SettingsChipRow(
             label = "跳过片头",
-            hint = "片头区间内画面右下角出现「跳过片头」，点击直接跳到设定秒数",
+            hint = "片头区间内右下角出现「跳过片头」；拖到片头结束处点「当前 xx:xx」，直接把此刻进度设为跳过点",
             options = PlayerAdvancedOptions.skipSeconds.map { PlayerAdvancedOptions.skipLabel(it) },
-            selectedIndex = PlayerAdvancedOptions.skipSeconds.indexOf(introSkipSec).coerceAtLeast(0)
+            selectedIndex = if (introCustom) -1 else PlayerAdvancedOptions.skipSeconds.indexOf(introSkipSec),
+            currentChipLabel = if (introCustom) "自定义 ${introSkipSec}s" else "当前 ${formatTime(currentPositionMs)}",
+            customSelected = introCustom,
+            onPickCurrent = { onIntroSkipChange((currentPositionMs / 1000L).toInt().coerceAtLeast(1)) }
         ) { index -> onIntroSkipChange(PlayerAdvancedOptions.skipSeconds[index]) }
 
         SettingsChipRow(
             label = "跳过片尾",
-            hint = "距片尾不足设定秒数时出现「跳过片尾」，点击进入下一集",
+            hint = "距片尾不足设定秒数时出现「跳过片尾」；拖到片尾开始处点「距尾 xx:xx」，记为距片尾秒数",
             options = PlayerAdvancedOptions.skipSeconds.map { PlayerAdvancedOptions.skipLabel(it) },
-            selectedIndex = PlayerAdvancedOptions.skipSeconds.indexOf(outroSkipSec).coerceAtLeast(0)
+            selectedIndex = if (outroCustom) -1 else PlayerAdvancedOptions.skipSeconds.indexOf(outroSkipSec),
+            currentChipLabel = if (outroCustom) "自定义 ${outroSkipSec}s" else "距尾 ${formatTime(remainMs)}",
+            customSelected = outroCustom,
+            onPickCurrent = { onOutroSkipChange((remainMs / 1000L).toInt().coerceAtLeast(1)) }
         ) { index -> onOutroSkipChange(PlayerAdvancedOptions.skipSeconds[index]) }
 
         SettingsChipRow(
@@ -441,6 +459,10 @@ private fun SettingsChipRow(
     hint: String,
     options: List<String>,
     selectedIndex: Int,
+    // onSelect 必须留在最后：四个调用点都用 trailing lambda，挪到前面会被绑到 onPickCurrent 上。
+    currentChipLabel: String? = null,
+    customSelected: Boolean = false,
+    onPickCurrent: (() -> Unit)? = null,
     onSelect: (Int) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
@@ -465,6 +487,33 @@ private fun SettingsChipRow(
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                     )
                 }
+            }
+        }
+        // 「当前时间」单独占一行：6 个固定档位已经把面板宽度占满，塞进 LazyRow
+        // 末尾会被挤出首屏，用户根本发现不了（真机实测）。
+        if (onPickCurrent != null) {
+            Spacer(modifier = Modifier.height(7.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    color = if (customSelected) MaterialTheme.colorScheme.primary
+                    else Color.White.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.clickable { onPickCurrent?.invoke() }
+                ) {
+                    Text(
+                        text = currentChipLabel.orEmpty(),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = if (customSelected) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "点击设为跳过点",
+                    color = Color.White.copy(alpha = 0.45f),
+                    fontSize = 11.sp
+                )
             }
         }
     }
