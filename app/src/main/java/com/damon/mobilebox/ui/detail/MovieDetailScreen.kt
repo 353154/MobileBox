@@ -20,12 +20,17 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +41,7 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -624,6 +630,7 @@ fun MovieDetailScreen(
     var selectedEpisodeId by remember {
         mutableIntStateOf(currentRoute.episodes.firstOrNull()?.episodeId ?: 1)
     }
+    var showQuickEpisodeDialog by remember { mutableStateOf(false) }
     // TMDB 入口的线路是后到的（异步搜源），初值只能给 1；源站第一集未必是 1，
     // 这里在「当前集不在新线路里」时归位，否则选集条会一个都不高亮。
     LaunchedEffect(mergedData.routes) {
@@ -1156,20 +1163,29 @@ fun MovieDetailScreen(
                             if (playingNow) {
                                 // 单集（电影）也要有：只显示一个「正片」chip，不能让用户以为选集消失了
                                 if (currentRoute.episodes.isNotEmpty()) {
-                                    // 播放态：若未刮削到 TMDB 分集卡片，显示「选集」标题 + 右侧追剧按钮 + 胶囊条；
-                                    // 若已刮削到 TMDB 分集卡片，不显示「选集」标题文字与胶囊，直接展示分集剧照卡片（右上角内置追剧书签）。
-                                    if (!showEpisodeCards) {
-                                        SectionTitle(
-                                            text = "选集",
-                                            trailing = {
-                                                FavoriteToggle(
-                                                    contained = false,
-                                                    isFavorite = isFavorite,
-                                                    onClick = toggleFavorite
+                                    val episodeTrailing: @Composable () -> Unit = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (currentRoute.episodes.size > 4) {
+                                                QuickEpisodeButton(
+                                                    onClick = { showQuickEpisodeDialog = true }
                                                 )
                                             }
-                                        )
-                                        Spacer(modifier = Modifier.height(12.dp))
+                                            FavoriteToggle(
+                                                contained = false,
+                                                isFavorite = isFavorite,
+                                                onClick = toggleFavorite
+                                            )
+                                        }
+                                    }
+                                    SectionTitle(
+                                        text = "选集",
+                                        trailing = episodeTrailing
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    if (!showEpisodeCards) {
                                         EpisodeChips(
                                             episodes = currentRoute.episodes,
                                             selectedId = selectedEpisodeId,
@@ -1339,6 +1355,21 @@ fun MovieDetailScreen(
                                     }
                                     Spacer(modifier = Modifier.height(16.dp))
                                 }
+                                if (currentRoute.episodes.size > 4) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "选集 · 共 ${currentRoute.episodes.size} 集",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = LocalBTextColors.current.secondary
+                                        )
+                                        QuickEpisodeButton(onClick = { showQuickEpisodeDialog = true })
+                                    }
+                                }
                                 // 02:40：有分集资料时胶囊与卡片重复，隐藏胶囊
                                 if (!hideEpisodeChips) {
                                     EpisodeChips(
@@ -1506,6 +1537,19 @@ fun MovieDetailScreen(
                     FullDescriptionDialog(
                         text = descriptionText,
                         onDismiss = { showFullDescription = false }
+                    )
+                }
+
+                // 快速选集全量弹窗：当集数较多时提供网格选集与分段速查
+                if (showQuickEpisodeDialog && currentRoute.episodes.isNotEmpty()) {
+                    QuickEpisodeDialog(
+                        episodes = currentRoute.episodes,
+                        selectedId = selectedEpisodeId,
+                        onSelect = { ep ->
+                            startPlayback(ep)
+                            onPlayEpisode(ep)
+                        },
+                        onDismiss = { showQuickEpisodeDialog = false }
                     )
                 }
 
@@ -2166,6 +2210,201 @@ private fun FullDescriptionDialog(text: String, onDismiss: () -> Unit) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onDismiss) {
                 Text("关闭", fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+/**
+ * 快速选集药丸按钮：当集数大于 4 集时在选集标题旁展示。
+ */
+@Composable
+private fun QuickEpisodeButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)),
+        modifier = modifier.height(30.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.GridView,
+                contentDescription = "快速选集",
+                modifier = Modifier.size(13.dp),
+                tint = LocalBTextColors.current.primary
+            )
+            Text(
+                text = "快速选集",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = LocalBTextColors.current.primary
+            )
+        }
+    }
+}
+
+/**
+ * 快速选集全量弹窗：展示所有集数网格，高亮当前播放集，并支持超大集数区间定位。
+ */
+@Composable
+private fun QuickEpisodeDialog(
+    episodes: List<VideoEpisode>,
+    selectedId: Int,
+    onSelect: (VideoEpisode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
+
+    // 弹窗弹出时平滑定位到当前正在播放的集数
+    LaunchedEffect(selectedId) {
+        val targetIndex = episodes.indexOfFirst { it.episodeId == selectedId }
+        if (targetIndex >= 0) {
+            gridState.scrollToItem((targetIndex - 4).coerceAtLeast(0))
+        }
+    }
+
+    StandardDialog(
+        onDismissRequest = onDismiss,
+        maxHeight = 560.dp,
+        scrollable = false,
+        contentPadding = 20.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "快速选集",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "共 ${episodes.size} 集 · 当前播放第 ${episodes.find { it.episodeId == selectedId }?.let { formatEpisodeName(it.name) } ?: selectedId} 集",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "关闭",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // 当集数较多时（>30 集），提供区间分段快选（例如 1-30, 31-60...）
+        if (episodes.size > 30) {
+            val chunkSize = 30
+            val chunks = remember(episodes.size) {
+                (0 until episodes.size step chunkSize).map { start ->
+                    val end = (start + chunkSize).coerceAtMost(episodes.size)
+                    Pair(start, "${start + 1}-$end")
+                }
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+            ) {
+                items(chunks) { (startIndex, label) ->
+                    val isCurrentChunk = gridState.firstVisibleItemIndex in startIndex until (startIndex + chunkSize)
+                    Surface(
+                        onClick = {
+                            coroutineScope.launch {
+                                gridState.animateScrollToItem(startIndex)
+                            }
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isCurrentChunk) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(
+                            width = 0.5.dp,
+                            color = if (isCurrentChunk) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = if (isCurrentChunk) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isCurrentChunk) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 集数网格列表
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 64.dp),
+            state = gridState,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+        ) {
+            items(
+                items = episodes,
+                key = { it.episodeId }
+            ) { ep ->
+                val selected = ep.episodeId == selectedId
+                val epText = formatEpisodeName(ep.name)
+                Surface(
+                    onClick = {
+                        onSelect(ep)
+                        onDismiss()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    ),
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 4.dp)
+                    ) {
+                        Text(
+                            text = epText,
+                            fontSize = if (epText.length > 5) 11.sp else 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }

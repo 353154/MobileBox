@@ -12,11 +12,15 @@ import coil.request.ImageRequest
 /**
  * 采集站图片 CDN 的 HTTPS 端口经常不可用（SSL 握手直接失败），只有 HTTP 明文可用。
  * Manifest 已声明 usesCleartextTraffic=true，这里把图片请求的 https 统一降级为 http。
- * 若后续订阅源改为只支持 https，只要把此函数改为直接返回原字符串即可恢复。
+ * 注意：TMDB 官方海报（image.tmdb.org）必须保持原生 https，内置了 TLS 优选 IP，严禁降级为明文 http。
  */
 fun String.toLoadableImageUrl(): String =
     if (startsWith("https://", ignoreCase = true)) {
-        "http://" + substring("https://".length)
+        if (contains("image.tmdb.org", ignoreCase = true)) {
+            this
+        } else {
+            "http://" + substring("https://".length)
+        }
     } else {
         this
     }

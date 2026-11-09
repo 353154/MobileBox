@@ -52,6 +52,20 @@ object EpgPrograms {
         return if (current == null && next == null) null else EpgNowNext(current, next)
     }
 
+    /**
+     * 取某个频道的当天完整节目表（时间轴用）。
+     * 与 [lookup] 共用同一套归一化 key；匹配不到返回空表，调用方据此整块不显示。
+     */
+    fun slotsFor(programs: Map<String, List<EpgSlot>>, channel: LiveChannel): List<EpgSlot> {
+        if (programs.isEmpty()) return emptyList()
+        val keys = buildList {
+            channel.tvgId?.let { add(it) }
+            add(channel.name)
+            add(channel.name.replace(Regex("""\d+[KkPp]"""), ""))
+        }
+        return keys.firstNotNullOfOrNull { programs[normalize(it)] } ?: emptyList()
+    }
+
     /** 列表与顶部共用的展示文案；缺项用 -- 占位，但不会凭空编造节目名 */
     fun formatList(slot: EpgNowNext): String =
         "正在播: ${slot.current?.title ?: "--"} | 稍后: ${slot.next?.title ?: "--"}"

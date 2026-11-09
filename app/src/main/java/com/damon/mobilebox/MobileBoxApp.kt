@@ -2,7 +2,12 @@ package com.damon.mobilebox
 
 import android.app.Application
 import android.util.Log
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.damon.mobilebox.data.search.SearchHistoryStore
+import com.damon.mobilebox.data.tmdb.TmdbDns
 import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.data.watch.PlaybackSettings
 import com.damon.mobilebox.data.watch.WatchStore
@@ -11,15 +16,42 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 /**
  * MobileBox 全局 Application
- * 作为 Hilt 依赖注入容器的顶层根入口
+ * 作为 Hilt 依赖注入容器的顶层根入口与全局 Coil ImageLoader 工厂
  */
 @HiltAndroidApp
-class MobileBoxApp : Application() {
+class MobileBoxApp : Application(), ImageLoaderFactory {
     companion object {
         const val TAG = "MobileBox"
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        val okHttpClient = OkHttpClient.Builder()
+            .dns(TmdbDns)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build()
+
+        return ImageLoader.Builder(this)
+            .okHttpClient(okHttpClient)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.25)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache"))
+                    .maxSizeBytes(128L * 1024 * 1024) // 128MB 磁盘缓存
+                    .build()
+            }
+            .crossfade(true)
+            .build()
     }
 
     override fun onCreate() {

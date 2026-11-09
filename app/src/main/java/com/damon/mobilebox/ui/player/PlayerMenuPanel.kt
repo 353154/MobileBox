@@ -5,9 +5,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
@@ -32,7 +35,7 @@ import androidx.compose.ui.unit.sp
  * 主流 TVBox 播放器的全屏菜单都是「点按钮 → 右侧抽屉 → 选完自动收起」，
  * 这里保持同一套交互；None 表示全部收起。
  */
-enum class PlayerMenu { None, Episodes, Routes, Speed, Aspect }
+enum class PlayerMenu { None, Episodes, Routes, Speed, Aspect, Tracks, Settings }
 
 /** 画面比例 6 档。前 3 档走 PlayerView.resizeMode，后 3 档用外层约束框实现。 */
 object PlayerAspectModes {
@@ -49,6 +52,17 @@ object PlayerAspectModes {
 object PlayerSpeeds {
     val values = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
     fun label(value: Float): String = if (value == 1f) "1.0x 正常" else "${value}x"
+}
+
+/** P1 进阶设置的可选档位，0 秒代表「不启用」——不启用就不在画面上放跳过按钮。 */
+object PlayerAdvancedOptions {
+    val skipSeconds = listOf(0, 30, 60, 90, 120, 180)
+    val longPressSpeeds = listOf(2f, 2.5f, 3f)
+    val doubleTapSeconds = listOf(5, 10, 15, 30)
+
+    fun skipLabel(sec: Int): String = if (sec == 0) "不启用" else "${sec}s"
+    fun speedLabel(value: Float): String = "${value}x"
+    fun seekLabel(sec: Int): String = "${sec}s"
 }
 
 /**
@@ -79,6 +93,22 @@ fun PlayerMenuPanel(
     onAspectChange: (Int) -> Unit,
     onAutoPlayNextChange: (Boolean) -> Unit,
     onNextEpisode: () -> Unit,
+    // ---- P1：音轨 / 字幕 ----
+    audioTrackLabels: List<String> = emptyList(),
+    textTrackLabels: List<String> = listOf("关闭字幕"),
+    selectedAudioTrack: Int = 0,
+    selectedTextTrack: Int = 0,
+    onSelectAudioTrack: (Int) -> Unit = {},
+    onSelectTextTrack: (Int) -> Unit = {},
+    // ---- P1：进阶设置 ----
+    introSkipSec: Int = 0,
+    outroSkipSec: Int = 0,
+    longPressSpeed: Float = 2f,
+    doubleTapSeekSec: Int = 10,
+    onIntroSkipChange: (Int) -> Unit = {},
+    onOutroSkipChange: (Int) -> Unit = {},
+    onLongPressSpeedChange: (Float) -> Unit = {},
+    onDoubleTapSeekChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val panelWidth = if (isLandscape) 340.dp else 300.dp
@@ -111,6 +141,8 @@ fun PlayerMenuPanel(
                         PlayerMenu.Routes -> "播放源 · 共 ${routes.size} 条"
                         PlayerMenu.Speed -> "播放倍速"
                         PlayerMenu.Aspect -> "画面比例"
+                        PlayerMenu.Tracks -> "音轨与字幕"
+                        PlayerMenu.Settings -> "播放设置"
                         PlayerMenu.None -> ""
                     },
                     color = Color.White,
@@ -136,8 +168,9 @@ fun PlayerMenuPanel(
                     .background(Color.White.copy(alpha = 0.12f))
             )
 
-            // 四个入口互通：半屏底栏只放得下一两个按钮，从这个 Tab 行仍能切到其它设置。
-            Row(
+            // 六个入口互通：半屏底栏只放得下一两个按钮，从这个 Tab 行仍能切到其它设置。
+            // 横屏也用横向滚动，避免在 340dp 宽度里把六个标签挤成两行小字。
+            LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -148,8 +181,11 @@ fun PlayerMenuPanel(
                     if (routes.isNotEmpty()) add(PlayerMenu.Routes to "线路")
                     add(PlayerMenu.Speed to "倍速")
                     add(PlayerMenu.Aspect to "比例")
+                    add(PlayerMenu.Tracks to "轨道")
+                    add(PlayerMenu.Settings to "设置")
                 }
-                tabs.forEach { (tab, label) ->
+                items(count = tabs.size) { index ->
+                    val (tab, label) = tabs[index]
                     Surface(
                         color = if (menu == tab) MaterialTheme.colorScheme.primary
                         else Color.White.copy(alpha = 0.08f),
@@ -198,6 +234,26 @@ fun PlayerMenuPanel(
                     onSelect = onAspectChange,
                     modifier = Modifier.weight(1f)
                 )
+                PlayerMenu.Tracks -> TrackPanel(
+                    audioLabels = audioTrackLabels,
+                    textLabels = textTrackLabels,
+                    selectedAudio = selectedAudioTrack,
+                    selectedText = selectedTextTrack,
+                    onSelectAudio = onSelectAudioTrack,
+                    onSelectText = onSelectTextTrack,
+                    modifier = Modifier.weight(1f)
+                )
+                PlayerMenu.Settings -> AdvancedSettingsPanel(
+                    introSkipSec = introSkipSec,
+                    outroSkipSec = outroSkipSec,
+                    longPressSpeed = longPressSpeed,
+                    doubleTapSeekSec = doubleTapSeekSec,
+                    onIntroSkipChange = onIntroSkipChange,
+                    onOutroSkipChange = onOutroSkipChange,
+                    onLongPressSpeedChange = onLongPressSpeedChange,
+                    onDoubleTapSeekChange = onDoubleTapSeekChange,
+                    modifier = Modifier.weight(1f)
+                )
                 PlayerMenu.None -> Unit
             }
 
@@ -243,6 +299,171 @@ fun PlayerMenuPanel(
                             modifier = Modifier.padding(vertical = 10.dp)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/** 音轨 / 字幕：没有内嵌轨道时明确写「片源未提供」，不摆一排点了没反应的假选项。 */
+@Composable
+private fun TrackPanel(
+    audioLabels: List<String>,
+    textLabels: List<String>,
+    selectedAudio: Int,
+    selectedText: Int,
+    onSelectAudio: (Int) -> Unit,
+    onSelectText: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        item { SmallSectionLabel("音轨") }
+        if (audioLabels.isEmpty()) {
+            item {
+                SmallHint("当前片源未提供可选音轨，使用默认音轨")
+            }
+        } else {
+            items(count = audioLabels.size) { index ->
+                TrackOptionRow(audioLabels[index], index == selectedAudio) { onSelectAudio(index) }
+            }
+        }
+        item { Spacer(modifier = Modifier.height(6.dp)) }
+        item { SmallSectionLabel("字幕") }
+        items(count = textLabels.size) { index ->
+            TrackOptionRow(textLabels[index], index == selectedText) { onSelectText(index) }
+        }
+        item {
+            SmallHint("HLS / MP4 片源通常不带内嵌字幕与多音轨，列表为空属于片源本身限制")
+        }
+    }
+}
+
+@Composable
+private fun TrackOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+        else Color.White.copy(alpha = 0.10f),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+        )
+    }
+}
+
+@Composable
+private fun SmallSectionLabel(text: String) {
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.primary,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun SmallHint(text: String) {
+    Text(
+        text = text,
+        color = Color.White.copy(alpha = 0.45f),
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        modifier = Modifier.padding(vertical = 2.dp)
+    )
+}
+
+/** 播放设置：四组真实生效的数值，点一下立刻写入 player_advanced_prefs。 */
+@Composable
+private fun AdvancedSettingsPanel(
+    introSkipSec: Int,
+    outroSkipSec: Int,
+    longPressSpeed: Float,
+    doubleTapSeekSec: Int,
+    onIntroSkipChange: (Int) -> Unit,
+    onOutroSkipChange: (Int) -> Unit,
+    onLongPressSpeedChange: (Float) -> Unit,
+    onDoubleTapSeekChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        SettingsChipRow(
+            label = "跳过片头",
+            hint = "片头区间内画面右下角出现「跳过片头」，点击直接跳到设定秒数",
+            options = PlayerAdvancedOptions.skipSeconds.map { PlayerAdvancedOptions.skipLabel(it) },
+            selectedIndex = PlayerAdvancedOptions.skipSeconds.indexOf(introSkipSec).coerceAtLeast(0)
+        ) { index -> onIntroSkipChange(PlayerAdvancedOptions.skipSeconds[index]) }
+
+        SettingsChipRow(
+            label = "跳过片尾",
+            hint = "距片尾不足设定秒数时出现「跳过片尾」，点击进入下一集",
+            options = PlayerAdvancedOptions.skipSeconds.map { PlayerAdvancedOptions.skipLabel(it) },
+            selectedIndex = PlayerAdvancedOptions.skipSeconds.indexOf(outroSkipSec).coerceAtLeast(0)
+        ) { index -> onOutroSkipChange(PlayerAdvancedOptions.skipSeconds[index]) }
+
+        SettingsChipRow(
+            label = "长按倍速",
+            hint = "横屏长按画面临时加速，松手恢复当前倍速",
+            options = PlayerAdvancedOptions.longPressSpeeds.map { PlayerAdvancedOptions.speedLabel(it) },
+            selectedIndex = PlayerAdvancedOptions.longPressSpeeds.indexOf(longPressSpeed).coerceAtLeast(0)
+        ) { index -> onLongPressSpeedChange(PlayerAdvancedOptions.longPressSpeeds[index]) }
+
+        SettingsChipRow(
+            label = "双击快进退",
+            hint = "横屏双击画面左 / 右两侧快退 / 快进，中间双击仍是暂停",
+            options = PlayerAdvancedOptions.doubleTapSeconds.map { PlayerAdvancedOptions.seekLabel(it) },
+            selectedIndex = PlayerAdvancedOptions.doubleTapSeconds.indexOf(doubleTapSeekSec).coerceAtLeast(0)
+        ) { index -> onDoubleTapSeekChange(PlayerAdvancedOptions.doubleTapSeconds[index]) }
+    }
+}
+
+@Composable
+private fun SettingsChipRow(
+    label: String,
+    hint: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(hint, color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, lineHeight = 15.sp)
+        Spacer(modifier = Modifier.height(7.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(count = options.size) { index ->
+                val selected = index == selectedIndex
+                Surface(
+                    color = if (selected) MaterialTheme.colorScheme.primary
+                    else Color.White.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.clickable { onSelect(index) }
+                ) {
+                    Text(
+                        text = options[index],
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                    )
                 }
             }
         }

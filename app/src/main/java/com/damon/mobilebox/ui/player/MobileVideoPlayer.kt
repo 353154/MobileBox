@@ -3,9 +3,13 @@ package com.damon.mobilebox.ui.player
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
+import android.net.TrafficStats
+import android.os.BatteryManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -63,6 +67,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -72,12 +78,21 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.damon.mobilebox.data.watch.PlaybackSettings
+import com.damon.mobilebox.data.tvbox.EpgGlobalSource
+import com.damon.mobilebox.data.tvbox.EpgPrograms
+import com.damon.mobilebox.data.tvbox.EpgSlot
 import com.damon.mobilebox.data.tvbox.LiveChannel
 import com.damon.mobilebox.data.tvbox.LiveChannelGroup
 import com.damon.mobilebox.data.tvbox.TvBoxParser
 import com.damon.mobilebox.ui.components.AmbientBackdrop
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -219,6 +234,89 @@ fun MobileVideoPlayer(
     var aspectMode by remember { mutableIntStateOf(PlayerAspectModes.DEFAULT) }
     var isLocked by remember { mutableStateOf(false) }
     var autoPlayNext by remember { mutableStateOf(true) }
+
+    // ---- P1 进阶设置：四个真实生效的数值，写入独立 player_advanced_prefs ----
+    val advancedInitial = remember(context) { PlayerAdvancedSettings.load(context) }
+    var introSkipSec by remember { mutableIntStateOf(advancedInitial.introSkipSec) }
+    var outroSkipSec by remember { mutableIntStateOf(advancedInitial.outroSkipSec) }
+    var longPressSpeed by remember { mutableFloatStateOf(advancedInitial.longPressSpeed) }
+    var doubleTapSeekSec by remember { mutableIntStateOf(advancedInitial.doubleTapSeekSec) }
+    fun persistAdvanced() {
+        PlayerAdvancedSettings.save(
+            context,
+            PlayerAdvancedValues(introSkipSec, outroSkipSec, longPressSpeed, doubleTapSeekSec)
+        )
+    }
+
+    // 长按临时倍速：与倍速面板选的常态速度互不覆盖，松手即恢复。
+    var tempSpeedActive by remember { mutableStateOf(false) }
+
+    // ---- P1 顶部状态行：时间 / 电量 / 真实分辨率 / 实时网速 ----
+    var videoWidth by remember { mutableIntStateOf(0) }
+    var videoHeight by remember { mutableIntStateOf(0) }
+    var statusClock by remember { mutableStateOf("") }
+    var batteryPercent by remember { mutableIntStateOf(-1) }
+    var netSpeedText by remember { mutableStateOf("") }
+    LaunchedEffect(isLandscape) {
+        if (!isLandscape) return@LaunchedEffect
+        var lastRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
+        var lastAt = SystemClock.elapsedRealtime()
+        while (true) {
+            delay(1000)
+            val now = SystemClock.elapsedRealtime()
+            val rx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
+            val dt = (now - lastAt).coerceAtLeast(1L)
+            netSpeedText = formatNetSpeed((rx - lastRx).coerceAtLeast(0L) * 1000f / dt)
+            lastRx = rx
+            lastAt = now
+            statusClock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            batteryPercent = readBatteryPercent(context)
+        }
+    }
+
+    // ---- P1 音轨 / 字幕 ----
+    // 面板只收字符串数组，Media3 的 TrackGroup / Override 全部留在播放器内部，
+    // 换源触发 onTracksChanged 时重建列表，不会出现「点了旧轨道对象」的崩溃。
+    var audioTrackLabels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var textTrackLabels by remember { mutableStateOf<List<String>>(listOf("关闭字幕")) }
+    var selectedAudioTrack by remember { mutableIntStateOf(0) }
+    var selectedTextTrack by remember { mutableIntStateOf(0) }
+    var audioOverrides by remember { mutableStateOf<List<TrackSelectionOverride>>(emptyList()) }
+    var textOverrides by remember { mutableStateOf<List<TrackSelectionOverride>>(emptyList()) }
+    fun applyAudioTrack(index: Int) {
+        selectedAudioTrack = index
+        val override = audioOverrides.getOrNull(index) ?: return
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .setOverrideForType(override)
+            .build()
+    }
+    fun applyTextTrack(index: Int) {
+        selectedTextTrack = index
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, index == 0)
+        if (index == 0) {
+            builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        } else {
+            textOverrides.getOrNull(index - 1)?.let { builder.setOverrideForType(it) }
+        }
+        exoPlayer.trackSelectionParameters = builder.build()
+    }
+
+    // ---- P1 直播 EPG：抽屉打开时才加载现成的全局 XMLTV 解析层 ----
+    var epgPrograms by remember { mutableStateOf<Map<String, List<EpgSlot>>>(emptyMap()) }
+    var epgLoading by remember { mutableStateOf(false) }
+    var epgTried by remember { mutableStateOf(false) }
+    LaunchedEffect(isChannelDrawerOpen, isLive) {
+        if (!isLive || !isChannelDrawerOpen || epgTried) return@LaunchedEffect
+        epgTried = true
+        epgLoading = true
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { EpgGlobalSource.load(context) }.getOrDefault(emptyMap())
+        }
+        epgPrograms = loaded
+        epgLoading = false
+    }
 
     // 上下集完全由「当前线路 + 当前集号」推导，外层只需提供同一个 onSelectEpisode。
     val currentEpisodeIndex = remember(episodeOptions, currentEpisodeId) {
@@ -430,6 +528,46 @@ fun MobileVideoPlayer(
                 // 画中画窗口要按真实画面比例来，竖版短视频/超宽电影才不会带着黑边
                 val scaledWidth = (videoSize.width * videoSize.pixelWidthHeightRatio).toInt()
                 PipController.updateAspectRatio(scaledWidth, videoSize.height)
+                // 顶部状态行的分辨率来自播放器真实回调，不猜、不写死
+                videoWidth = videoSize.width
+                videoHeight = videoSize.height
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                val audioLabels = mutableListOf<String>()
+                val textLabels = mutableListOf<String>()
+                val audioOv = mutableListOf<TrackSelectionOverride>()
+                val textOv = mutableListOf<TrackSelectionOverride>()
+                tracks.groups.forEach { group ->
+                    if (group.type != C.TRACK_TYPE_AUDIO && group.type != C.TRACK_TYPE_TEXT) return@forEach
+                    for (i in 0 until group.length) {
+                        val format = group.getTrackFormat(i)
+                        val label = buildString {
+                            append(trackLanguageLabel(format.language))
+                            format.label?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                            if (group.type == C.TRACK_TYPE_AUDIO && format.channelCount > 0) {
+                                append(" · ${format.channelCount}声道")
+                            }
+                            if (format.bitrate > 0) append(" · ${format.bitrate / 1000}kbps")
+                            append(" · 轨道${i + 1}")
+                        }
+                        val override = TrackSelectionOverride(group.mediaTrackGroup, i)
+                        if (group.type == C.TRACK_TYPE_AUDIO) {
+                            audioLabels.add(label)
+                            audioOv.add(override)
+                        } else {
+                            textLabels.add(label)
+                            textOv.add(override)
+                        }
+                    }
+                }
+                audioTrackLabels = audioLabels
+                audioOverrides = audioOv
+                textTrackLabels = listOf("关闭字幕") + textLabels
+                textOverrides = textOv
+                // 换源后轨道表重建，选中态回到「自动 / 关闭字幕」，避免高亮停在旧下标
+                selectedAudioTrack = 0
+                selectedTextTrack = 0
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -555,8 +693,17 @@ fun MobileVideoPlayer(
 
     // 倍速：换集 / 换线路沿用同一个 ExoPlayer 实例，PlaybackParameters 本来就会保留；
     // 仍在源变化时重设一次，挡住部分 ROM 在 prepare 时把它重置回 1.0x。
-    LaunchedEffect(playbackSpeed, activeSourceUrl) {
-        exoPlayer.setPlaybackSpeed(playbackSpeed)
+    // P1 长按临时倍速优先于常态倍速；置回 false 即恢复面板设定的常态速度。
+    LaunchedEffect(playbackSpeed, tempSpeedActive, longPressSpeed, activeSourceUrl) {
+        exoPlayer.setPlaybackSpeed(if (tempSpeedActive) longPressSpeed else playbackSpeed)
+    }
+    // 长按倍速的收尾由手势区负责（抬手 onDragCancel / 拖动 onDrag / 单击 onTap 都立即恢复）。
+    // 5 秒兜底只防「抬起事件链异常」时把速度永久卡住。
+    LaunchedEffect(tempSpeedActive) {
+        if (tempSpeedActive) {
+            delay(5000)
+            tempSpeedActive = false
+        }
     }
 
     // 播完自动连播下一集。直播流不参与；没有下一集就停在片尾，不动 ExoPlayer。
@@ -679,6 +826,10 @@ fun MobileVideoPlayer(
             .pointerInput(isLandscape, isLive, isChannelDrawerOpen, isLocked, playerMenu) {
                 detectTapGestures(
                     onTap = { offset ->
+                        if (tempSpeedActive) {
+                            tempSpeedActive = false
+                            hideHint()
+                        }
                         // 画中画小窗里的点击由系统接管（放大/关闭），App 不再抢
                         if (PipController.isInPip) return@detectTapGestures
                         // 锁屏态：画面点击全屏蔽，只认左上角那枚解锁按钮
@@ -703,25 +854,71 @@ fun MobileVideoPlayer(
                             }
                         }
                     },
-                    onDoubleTap = {
+                    onDoubleTap = { offset ->
+                        if (tempSpeedActive) {
+                            tempSpeedActive = false
+                            hideHint()
+                        }
                         // 锁屏 / 面板打开时不响应双击，避免锁屏后还能暂停。
                         if (isLocked || playerMenu != PlayerMenu.None) return@detectTapGestures
-                        // 双击暂停/继续。抽屉打开时交给点按逻辑关闭抽屉，不在这里抢事件。
+                        // 抽屉打开时交给点按逻辑关闭抽屉，不在这里抢事件。
                         if (!isChannelDrawerOpen && !PipController.isInPip) {
-                            val willPause = exoPlayer.playWhenReady
-                            if (willPause) exoPlayer.pause() else exoPlayer.play()
-                            showHint(
-                                GestureHint(
-                                    icon = if (willPause) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    label = if (willPause) "已暂停" else "继续播放",
-                                    progress = -1f
+                            // P1：横屏点播左右各 35% 双击快退 / 快进，中间 30% 保留原双击暂停。
+                            // 竖屏小窗与直播没有可跳的时间轴，一律维持原行为，不做假动作。
+                            val zone = if (size.width > 0) offset.x / size.width.toFloat() else 0.5f
+                            val canSeek = !isLive && isLandscape && hasFirstFrame && latestDuration > 0L
+                            if (canSeek && (zone < 0.35f || zone > 0.65f)) {
+                                val backward = zone < 0.35f
+                                val deltaMs = doubleTapSeekSec * 1000L
+                                val target = if (backward) {
+                                    (exoPlayer.currentPosition - deltaMs).coerceAtLeast(0L)
+                                } else {
+                                    (exoPlayer.currentPosition + deltaMs).coerceAtMost(latestDuration)
+                                }
+                                exoPlayer.seekTo(target)
+                                currentPosition = target
+                                showHint(
+                                    GestureHint(
+                                        icon = if (backward) Icons.Default.Replay10 else Icons.Default.Forward10,
+                                        label = if (backward) "快退 ${doubleTapSeekSec}s" else "快进 ${doubleTapSeekSec}s",
+                                        progress = -1f,
+                                        detail = formatTime(target)
+                                    )
                                 )
-                            )
+                            } else {
+                                val willPause = exoPlayer.playWhenReady
+                                if (willPause) exoPlayer.pause() else exoPlayer.play()
+                                showHint(
+                                    GestureHint(
+                                        icon = if (willPause) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        label = if (willPause) "已暂停" else "继续播放",
+                                        progress = -1f
+                                    )
+                                )
+                            }
                             gestureScope.launch {
                                 delay(700)
-                                if (!gestureSession.dragging) hideHint()
+                                if (!gestureSession.dragging && !tempSpeedActive) hideHint()
                             }
                         }
+                    },
+                    onLongPress = {
+                        // P1：横屏点播长按临时倍速。走 Compose 标准的 onLongPress，
+                        // 不额外挂 pointerInput 观察器、不用 onPress 的 tryAwaitRelease()
+                        // —— 真机验证那两种写法都会吞掉控制条按钮与 onTap 的整条事件链。
+                        // 恢复由 onTap / onDoubleTap / onDrag* 任一后续手势负责，另有超时兜底。
+                        if (isLocked || playerMenu != PlayerMenu.None || isChannelDrawerOpen ||
+                            PipController.isInPip || isLive || !isLandscape || !hasFirstFrame
+                        ) return@detectTapGestures
+                        tempSpeedActive = true
+                        showHint(
+                            GestureHint(
+                                icon = Icons.Default.FastForward,
+                                label = "长按倍速",
+                                progress = -1f,
+                                detail = "${longPressSpeed}x · 松手恢复"
+                            )
+                        )
                     }
                 )
             }
@@ -752,6 +949,13 @@ fun MobileVideoPlayer(
                     },
                     onDrag = { change, dragAmount ->
                         if (PipController.isInPip || isLocked || playerMenu != PlayerMenu.None) return@detectDragGestures
+                        // 手指真的动了就取消长按计时并恢复常态速度
+                        gestureSession.longPressJob?.cancel()
+                        gestureSession.longPressJob = null
+                        if (tempSpeedActive) {
+                            tempSpeedActive = false
+                            hideHint()
+                        }
                         change.consume()
                         val s = gestureSession
                         s.accX += dragAmount.x
@@ -812,6 +1016,12 @@ fun MobileVideoPlayer(
                         }
                     },
                     onDragEnd = {
+                        gestureSession.longPressJob?.cancel()
+                        gestureSession.longPressJob = null
+                        if (tempSpeedActive) {
+                            tempSpeedActive = false
+                            hideHint()
+                        }
                         gestureSession.dragging = false
                         if (gestureSession.mode == 2 && !isLive && latestDuration > 0L) {
                             exoPlayer.seekTo(gestureSession.targetPosition)
@@ -824,6 +1034,13 @@ fun MobileVideoPlayer(
                         }
                     },
                     onDragCancel = {
+                        // 长按不动后抬手走的是 onDragCancel（没超过 touchSlop），倍速在这里恢复
+                        gestureSession.longPressJob?.cancel()
+                        gestureSession.longPressJob = null
+                        if (tempSpeedActive) {
+                            tempSpeedActive = false
+                            hideHint()
+                        }
                         gestureSession.dragging = false
                         gestureSession.mode = 0
                         hideHint()
@@ -1080,14 +1297,33 @@ fun MobileVideoPlayer(
 
                     Spacer(modifier = Modifier.width(12.dp))
 
-                    Text(
-                        text = title,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
-                    )
+                    // P1：横屏顶栏第二行显示真实状态（时间 / 电量 / 分辨率 / 实时网速）。
+                    // 全部来自系统或播放器回调，取不到就整段省略，不编造数值。
+                    val statusLine = buildList {
+                        if (statusClock.isNotEmpty()) add(statusClock)
+                        if (batteryPercent >= 0) add("$batteryPercent%")
+                        if (videoWidth > 0 && videoHeight > 0) add("${videoWidth}×${videoHeight}")
+                        if (netSpeedText.isNotEmpty()) add(netSpeedText)
+                    }.joinToString(" · ")
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isLandscape && statusLine.isNotEmpty()) {
+                            Text(
+                                text = statusLine,
+                                color = Color.White.copy(alpha = 0.62f),
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
 
                     // 如果处于横屏全屏电视直播状态，显示显眼的“换台”按钮
                     if (isLandscape && isLive) {
@@ -1157,6 +1393,54 @@ fun MobileVideoPlayer(
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
+                        }
+                    }
+                }
+
+                // P1：跳过片头 / 片尾。只在真的满足时间条件时出现，点击真的 seek / 真的换集。
+                // 挂在画面右下、底栏之上，不挤占横屏底栏那一排控制 chip。
+                if (!isLive && hasFirstFrame && duration > 0L) {
+                    val introMs = introSkipSec * 1000L
+                    val outroMs = outroSkipSec * 1000L
+                    val showIntro = introSkipSec > 0 && currentPosition < introMs
+                    val showOutro = !showIntro && outroSkipSec > 0 &&
+                        (duration - currentPosition) < outroMs && hasNextEpisode
+                    if (showIntro || showOutro) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(
+                                    end = if (isLandscape) 32.dp else 16.dp,
+                                    bottom = if (isLandscape) 100.dp else 76.dp
+                                )
+                                .clickable {
+                                    if (showIntro) {
+                                        exoPlayer.seekTo(introMs.coerceAtMost(duration))
+                                    } else {
+                                        playNextEpisode()
+                                    }
+                                }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SkipNext,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (showIntro) "跳过片头" else "跳过片尾",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
                 }
@@ -1281,6 +1565,10 @@ fun MobileVideoPlayer(
                                     }
                                     PlayerControlChip("比例") {
                                         playerMenu = PlayerMenu.Aspect
+                                        areControlsVisible = true
+                                    }
+                                    PlayerControlChip("设置") {
+                                        playerMenu = PlayerMenu.Settings
                                         areControlsVisible = true
                                     }
                                 }
@@ -1449,7 +1737,23 @@ fun MobileVideoPlayer(
                         playerMenu = PlayerMenu.None
                     },
                     onAutoPlayNextChange = { autoPlayNext = it },
-                    onNextEpisode = { playNextEpisode() }
+                    onNextEpisode = { playNextEpisode() },
+                    // ---- P1 音轨 / 字幕 ----
+                    audioTrackLabels = audioTrackLabels,
+                    textTrackLabels = textTrackLabels,
+                    selectedAudioTrack = selectedAudioTrack,
+                    selectedTextTrack = selectedTextTrack,
+                    onSelectAudioTrack = { applyAudioTrack(it) },
+                    onSelectTextTrack = { applyTextTrack(it) },
+                    // ---- P1 进阶设置 ----
+                    introSkipSec = introSkipSec,
+                    outroSkipSec = outroSkipSec,
+                    longPressSpeed = longPressSpeed,
+                    doubleTapSeekSec = doubleTapSeekSec,
+                    onIntroSkipChange = { introSkipSec = it; persistAdvanced() },
+                    onOutroSkipChange = { outroSkipSec = it; persistAdvanced() },
+                    onLongPressSpeedChange = { longPressSpeed = it; persistAdvanced() },
+                    onDoubleTapSeekChange = { doubleTapSeekSec = it; persistAdvanced() }
                 )
             }
         }
@@ -1553,6 +1857,34 @@ fun MobileVideoPlayer(
                         }
                     }
 
+                    // P1：抽屉两个 Tab —— 频道列表（原换台能力）与当前频道当天节目单。
+                    // 原来标题写着「电视台节目单」却只有频道列表，这里把真正的 EPG 接进来。
+                    var drawerTab by remember { mutableIntStateOf(0) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("频道列表", "节目单").forEachIndexed { index, label ->
+                            Surface(
+                                color = if (drawerTab == index) MaterialTheme.colorScheme.primary
+                                else Color.White.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.clickable { drawerTab = index }
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (drawerTab == index) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (drawerTab == 0) {
                     // 分类横向滚动药丸
                     var drawerGroupIndex by remember { mutableIntStateOf(-1) }
                     val drawerCategoryList = remember(channelGroups) {
@@ -1644,13 +1976,29 @@ fun MobileVideoPlayer(
                                         Spacer(modifier = Modifier.width(8.dp))
                                     }
 
-                                    Text(
-                                        text = channel.name,
-                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    // P1：频道行带出 XMLTV 的「正在播 / 稍后」，查不到就整行不显示
+                                    val nowNext = remember(channel, epgPrograms) {
+                                        EpgPrograms.lookup(epgPrograms, channel)
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = channel.name,
+                                            color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (nowNext != null) {
+                                            Text(
+                                                text = EpgPrograms.formatList(nowNext),
+                                                color = Color.White.copy(alpha = 0.45f),
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
 
                                     if (isCurrent) {
                                         Surface(
@@ -1664,6 +2012,111 @@ fun MobileVideoPlayer(
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                             )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    } else {
+                        // P1 节目单时间轴：当前频道当天全部节目，正在播的那档高亮。
+                        // 数据来自现成的 EpgGlobalSource（XMLTV 流式解析 + 按天缓存），
+                        // 查不到就明确写「源站未提供」，不编造节目名。
+                        val channel = currentChannel
+                        val slots = remember(channel, epgPrograms) {
+                            channel?.let { EpgPrograms.slotsFor(epgPrograms, it) } ?: emptyList()
+                        }
+                        Text(
+                            text = channel?.name?.let { "$it · 今日节目单" } ?: "今日节目单",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                        when {
+                            epgLoading -> {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = "正在加载节目单…",
+                                            color = Color.White.copy(alpha = 0.6f),
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            }
+                            slots.isEmpty() -> {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "暂无该频道节目单\n（源站未提供 EPG 数据）",
+                                        color = Color.White.copy(alpha = 0.55f),
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 24.dp)
+                                    )
+                                }
+                            }
+                            else -> {
+                                val nowMillis = System.currentTimeMillis()
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(slots) { slot ->
+                                        val isOnAir = nowMillis in slot.startMillis until slot.endMillis
+                                        Surface(
+                                            color = if (isOnAir) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                            else Color.White.copy(alpha = 0.04f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = if (isOnAir) {
+                                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                                            } else null
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${formatEpgTime(slot.startMillis)}\n${formatEpgTime(slot.endMillis)}",
+                                                    color = Color.White.copy(alpha = 0.6f),
+                                                    fontSize = 10.sp,
+                                                    lineHeight = 13.sp,
+                                                    modifier = Modifier.width(46.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Text(
+                                                    text = slot.title,
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (isOnAir) {
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = "正在播",
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1726,6 +2179,36 @@ fun formatTime(ms: Long): String {
     }
 }
 
+/** 实时下行速率：TrafficStats 是系统计数，播放时几乎全部来自视频流，不编造数值。 */
+private fun formatNetSpeed(bytesPerSec: Float): String = when {
+    bytesPerSec >= 1024f * 1024f ->
+        String.format(Locale.US, "%.1f MB/s", bytesPerSec / 1024f / 1024f)
+    bytesPerSec >= 1024f ->
+        String.format(Locale.US, "%.0f KB/s", bytesPerSec / 1024f)
+    else -> String.format(Locale.US, "%.0f B/s", bytesPerSec)
+}
+
+/** 电量从系统 sticky 广播读，不需要权限；读不到返回 -1 让状态行省略这一项。 */
+private fun readBatteryPercent(context: Context): Int {
+    val intent = runCatching {
+        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    }.getOrNull() ?: return -1
+    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+    return if (level >= 0 && scale > 0) level * 100 / scale else -1
+}
+
+/** Media3 轨道语言码转可读文案；未知码直接显示原码，不猜。 */
+private fun trackLanguageLabel(code: String?): String {
+    if (code.isNullOrBlank() || code == "und") return "未知语言"
+    val display = runCatching { Locale(code).getDisplayLanguage(Locale.SIMPLIFIED_CHINESE) }
+        .getOrNull().orEmpty()
+    return display.ifBlank { code }
+}
+
+private fun formatEpgTime(millis: Long): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
+
 /**
  * 直播起播超时：从调用 prepare 起算，超过这么久还没有 READY 就判定这条线路不通。
  * 免费源大量存在「握手成功但分片永远拉不下来」的形态，播放器不会报错，只会无限转圈。
@@ -1776,6 +2259,8 @@ private class GestureSession {
     var dragging = false
     /** 最后一次刷新提示的时间，供兜底超时判断 */
     var lastHintAt = 0L
+    /** P1 长按倍速的计时协程；手指一动或抬起就 cancel */
+    var longPressJob: Job? = null
 }
 
 /** 屏幕中央的手势提示胶囊：图标 + 名称 + 数值 + 进度条 */
