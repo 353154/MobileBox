@@ -69,6 +69,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.damon.mobilebox.data.watch.PlaybackSettings
 import com.damon.mobilebox.data.tvbox.LiveChannel
@@ -149,7 +150,17 @@ fun MobileVideoPlayer(
      * 续播起点（毫秒）：>0 时首帧就绪后 seek 到该位置。
      * 只对本次播放器实例的第一次起播生效，自动换源 / 手动重试 / 换集都不会再回跳。
      */
-    initialPositionMs: Long = 0L
+    initialPositionMs: Long = 0L,
+    // ---- 全屏 / 半屏控制面板（P0）----
+    // 每个参数都带默认值：直播页、横屏独立播放页、PlayerDetailScreen 三条调用链零改动、不回归。
+    /** 当前线路的全部剧集，供全屏内选集与上一集/下一集使用。空则不显示入口。 */
+    episodeOptions: List<VideoEpisode> = emptyList(),
+    /** 全部可用播放线路，供全屏内切源使用。空则不显示入口。 */
+    routeOptions: List<VideoRoute> = emptyList(),
+    currentEpisodeId: Int = -1,
+    currentRouteIndex: Int = -1,
+    onSelectEpisode: ((VideoEpisode) -> Unit)? = null,
+    onSelectRoute: ((Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val activity = remember(context) { findActivity(context) }
@@ -195,6 +206,34 @@ fun MobileVideoPlayer(
     var duration by remember { mutableLongStateOf(0L) }
     var bufferedPosition by remember { mutableLongStateOf(0L) }
     var areControlsVisible by remember { mutableStateOf(true) }
+
+    // ---- P0 控制面板：倍速 / 画面比例 / 锁屏 / 右侧抽屉 / 自动连播 ----
+    // 都是「播放器实例级」设置，换集换线路沿用同一个 ExoPlayer 实例，不需要持久化。
+    var playerMenu by remember { mutableStateOf(PlayerMenu.None) }
+    // 抽屉退出动画期间 playerMenu 已经变回 None，记住最后一次非空面板，
+    // 否则滑出的那一帧标题与内容会闪成空白。
+    var lastMenu by remember { mutableStateOf(PlayerMenu.Episodes) }
+    val shownMenu = if (playerMenu != PlayerMenu.None) playerMenu else lastMenu
+    SideEffect { if (playerMenu != PlayerMenu.None) lastMenu = playerMenu }
+    var playbackSpeed by remember { mutableFloatStateOf(1f) }
+    var aspectMode by remember { mutableIntStateOf(PlayerAspectModes.DEFAULT) }
+    var isLocked by remember { mutableStateOf(false) }
+    var autoPlayNext by remember { mutableStateOf(true) }
+
+    // 上下集完全由「当前线路 + 当前集号」推导，外层只需提供同一个 onSelectEpisode。
+    val currentEpisodeIndex = remember(episodeOptions, currentEpisodeId) {
+        episodeOptions.indexOfFirst { it.episodeId == currentEpisodeId }
+    }
+    val hasPrevEpisode = currentEpisodeIndex > 0
+    val hasNextEpisode = currentEpisodeIndex >= 0 && currentEpisodeIndex < episodeOptions.lastIndex
+    val selectEpisode: (VideoEpisode) -> Unit = { ep ->
+        playerMenu = PlayerMenu.None
+        onSelectEpisode?.invoke(ep)
+    }
+    val playNextEpisode: () -> Unit = {
+        playerMenu = PlayerMenu.None
+        episodeOptions.getOrNull(currentEpisodeIndex + 1)?.let { onSelectEpisode?.invoke(it) }
+    }
 
     var activeStreamUrl by remember { mutableStateOf(streamUrl) }
     var playbackError by remember { mutableStateOf<String?>(null) }
@@ -282,11 +321,11 @@ fun MobileVideoPlayer(
     }
 
     // 拦截物理返回键：若抽屉打开则优先关闭抽屉，否则横屏下退出横屏
-    BackHandler(enabled = isLandscape || isChannelDrawerOpen) {
-        if (isChannelDrawerOpen) {
-            isChannelDrawerOpen = false
-        } else if (isLandscape) {
-            toggleFullScreen()
+    BackHandler(enabled = isLandscape || isChannelDrawerOpen || playerMenu != PlayerMenu.None) {
+        when {
+            playerMenu != PlayerMenu.None -> playerMenu = PlayerMenu.None
+            isChannelDrawerOpen -> isChannelDrawerOpen = false
+            isLandscape -> toggleFullScreen()
         }
     }
 
@@ -514,6 +553,22 @@ fun MobileVideoPlayer(
         }
     }
 
+    // 倍速：换集 / 换线路沿用同一个 ExoPlayer 实例，PlaybackParameters 本来就会保留；
+    // 仍在源变化时重设一次，挡住部分 ROM 在 prepare 时把它重置回 1.0x。
+    LaunchedEffect(playbackSpeed, activeSourceUrl) {
+        exoPlayer.setPlaybackSpeed(playbackSpeed)
+    }
+
+    // 播完自动连播下一集。直播流不参与；没有下一集就停在片尾，不动 ExoPlayer。
+    // key 带上剧集列表与当前下标，保证 ENDED 那一刻拿到的是最新的「下一集」。
+    LaunchedEffect(playbackStateState.intValue, currentEpisodeIndex, episodeOptions) {
+        if (playbackStateState.intValue == Player.STATE_ENDED &&
+            !isLive && autoPlayNext && hasNextEpisode
+        ) {
+            playNextEpisode()
+        }
+    }
+
     // ---- 直播线路守护：起播超时 / 播放中卡死 都自动切下一条 ----
     // 只在直播启用。报错由 onPlayerError 处理，这里专门兜住「不报错但也一直不出画面」的情况
     // —— 免费源最常见的失败形态就是握手成功、分片永远拉不下来，播放器一直转圈。
@@ -610,8 +665,9 @@ fun MobileVideoPlayer(
     }
 
     // 控制栏自动隐藏定时器 (播放中且未展开换台抽屉时，4 秒无交互自动淡出)
-    LaunchedEffect(areControlsVisible, isPlaying, isChannelDrawerOpen) {
-        if (areControlsVisible && isPlaying && !isChannelDrawerOpen) {
+    LaunchedEffect(areControlsVisible, isPlaying, isChannelDrawerOpen, playerMenu) {
+        // 右侧面板打开时控制条不自动收起：否则选集选到一半底栏突然消失。
+        if (areControlsVisible && isPlaying && !isChannelDrawerOpen && playerMenu == PlayerMenu.None) {
             delay(4000)
             areControlsVisible = false
         }
@@ -620,11 +676,18 @@ fun MobileVideoPlayer(
     Box(
         modifier = modifier
             .background(backdrop)
-            .pointerInput(isLandscape, isLive, isChannelDrawerOpen) {
+            .pointerInput(isLandscape, isLive, isChannelDrawerOpen, isLocked, playerMenu) {
                 detectTapGestures(
                     onTap = { offset ->
                         // 画中画小窗里的点击由系统接管（放大/关闭），App 不再抢
                         if (PipController.isInPip) return@detectTapGestures
+                        // 锁屏态：画面点击全屏蔽，只认左上角那枚解锁按钮
+                        if (isLocked) return@detectTapGestures
+                        // 面板打开时点画面空白处：先收面板，不切换控制栏显隐
+                        if (playerMenu != PlayerMenu.None) {
+                            playerMenu = PlayerMenu.None
+                            return@detectTapGestures
+                        }
                         if (isChannelDrawerOpen) {
                             // 再次点击屏幕：关闭换台抽屉与控制栏
                             isChannelDrawerOpen = false
@@ -641,6 +704,8 @@ fun MobileVideoPlayer(
                         }
                     },
                     onDoubleTap = {
+                        // 锁屏 / 面板打开时不响应双击，避免锁屏后还能暂停。
+                        if (isLocked || playerMenu != PlayerMenu.None) return@detectTapGestures
                         // 双击暂停/继续。抽屉打开时交给点按逻辑关闭抽屉，不在这里抢事件。
                         if (!isChannelDrawerOpen && !PipController.isInPip) {
                             val willPause = exoPlayer.playWhenReady
@@ -660,11 +725,13 @@ fun MobileVideoPlayer(
                     }
                 )
             }
-            .pointerInput(isLandscape, isLive) {
+            .pointerInput(isLandscape, isLive, isLocked, playerMenu) {
                 // 拖动方向要在移动超过 touchSlop 后才能判定：垂直=亮度/音量，水平=进度。
                 // 未判定前不做任何动作，避免「想调亮度却先把画面拖歪」。
                 detectDragGestures(
                     onDragStart = { offset ->
+                        // 锁屏 / 面板打开时亮度、音量、进度手势全部屏蔽
+                        if (isLocked || playerMenu != PlayerMenu.None) return@detectDragGestures
                         // 手势一开始就收起控制条：竖屏播放器只有 16:9 的一条画面，
                         // 中央播放按钮和底部进度条把空间占满了，手势提示挂上去必然重叠。
                         areControlsVisible = false
@@ -684,7 +751,7 @@ fun MobileVideoPlayer(
                         }
                     },
                     onDrag = { change, dragAmount ->
-                        if (PipController.isInPip) return@detectDragGestures
+                        if (PipController.isInPip || isLocked || playerMenu != PlayerMenu.None) return@detectDragGestures
                         change.consume()
                         val s = gestureSession
                         s.accX += dragAmount.x
@@ -764,27 +831,59 @@ fun MobileVideoPlayer(
                 )
             }
     ) {
-        // 底层视频画面渲染视图
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                    keepScreenOn = true
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
+        // 底层视频画面渲染视图。
+        // 画面比例 6 档：前 3 档用 PlayerView 原生 resizeMode；后 3 档不改播放器，
+        // 只在外层给渲染视图套一个指定宽高比的约束框（居中，剩余区域露黑），
+        // 避免去碰 AspectRatioFrameLayout 内部 id 或重建 PlayerView 实例。
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            val targetRatio = when (aspectMode) {
+                PlayerAspectModes.RATIO_4_3 -> 4f / 3f
+                PlayerAspectModes.RATIO_16_9 -> 16f / 9f
+                PlayerAspectModes.RATIO_1_1 -> 1f
+                else -> 0f
+            }
+            val videoModifier = if (targetRatio > 0f) {
+                val boxRatio = maxWidth / maxHeight
+                if (boxRatio > targetRatio) {
+                    Modifier.fillMaxHeight().width(maxHeight * targetRatio)
+                } else {
+                    Modifier.fillMaxWidth().height(maxWidth / targetRatio)
                 }
-            },
-            update = { view ->
-                if (view.player != exoPlayer) {
-                    view.player = exoPlayer
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+            } else {
+                Modifier.fillMaxSize()
+            }
+            val resizeMode = when (aspectMode) {
+                PlayerAspectModes.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                PlayerAspectModes.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = false
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                        keepScreenOn = true
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                },
+                update = { view ->
+                    if (view.player != exoPlayer) {
+                        view.player = exoPlayer
+                    }
+                    if (view.resizeMode != resizeMode) {
+                        view.resizeMode = resizeMode
+                    }
+                },
+                modifier = videoModifier
+            )
+        }
 
         // ---- 加载态背景 ----
         // 详情页原地播放（showAmbientBackdrop=false）不铺这层：整页氛围底已经取好色，
@@ -931,7 +1030,10 @@ fun MobileVideoPlayer(
         AnimatedVisibility(
             // 首帧出来之前整条控制条不出现：加载态只需要「模糊底图 + 转圈」，
             // 播放/暂停、快进快退、进度条此刻全是 0，露出来只会碍眼（用户 15:04 明确要求）。
-            visible = areControlsVisible && !isChannelDrawerOpen &&
+            // 右侧面板打开时整条控制条收起：否则底栏那排按钮会从半透明面板底部透出来，
+            // 看起来像面板里混进了一行不属于它的文字（11-09 真机实测）。
+            visible = areControlsVisible && !isChannelDrawerOpen && !isLocked &&
+                playerMenu == PlayerMenu.None &&
                 playbackError == null && fatalError == null && hasFirstFrame,
             enter = fadeIn(),
             exit = fadeOut(),
@@ -1019,6 +1121,27 @@ fun MobileVideoPlayer(
                         }
                     }
 
+                    // 锁屏：横屏防误触。锁态下控制条、手势、双击全部屏蔽，只留左上角解锁按钮。
+                    IconButton(
+                        onClick = {
+                            isLocked = true
+                            playerMenu = PlayerMenu.None
+                            areControlsVisible = false
+                        },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "锁定屏幕",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+
                     // 横屏点播不再挂这块蓝色「全屏影院」标签：沉浸式下它贴着右上角，
                     // 被屏幕边缘/挖孔裁成一条没有文字的蓝色色块（用户 17:22 反馈）。
                     // 直播的红色 LIVE 标识和竖屏的「硬解加速」保留。
@@ -1044,7 +1167,8 @@ fun MobileVideoPlayer(
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (!isLive) {
+                    // 半屏（16:9 小窗）只保留播放/暂停：三个 46dp 按钮会把画面挤满
+                    if (!isLive && isLandscape) {
                         // 点播模式后退 10 秒
                         IconButton(
                             onClick = {
@@ -1074,7 +1198,7 @@ fun MobileVideoPlayer(
                         contentDescription = if (isPlaying) "暂停" else "播放"
                     )
 
-                    if (!isLive) {
+                    if (!isLive && isLandscape) {
                         // 点播模式前进 10 秒
                         IconButton(
                             onClick = {
@@ -1137,17 +1261,78 @@ fun MobileVideoPlayer(
                                 fontWeight = FontWeight.Medium
                             )
 
-                            // 核心：全屏/横屏切换按钮
-                            IconButton(
-                                onClick = { toggleFullScreen() },
-                                modifier = Modifier.size(36.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (isLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                    contentDescription = if (isLandscape) "退出全屏" else "全屏横屏",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                // 横屏全屏：上下集与全部设置入口摊开；
+                                // 半屏只留「选集 / 倍速 / 放大」，其余从面板顶部 Tab 进入。
+                                if (isLandscape) {
+                                    PlayerControlChip("上一集", hasPrevEpisode) {
+                                        episodeOptions.getOrNull(currentEpisodeIndex - 1)
+                                            ?.let { selectEpisode(it) }
+                                    }
+                                    PlayerControlChip("下一集", hasNextEpisode) { playNextEpisode() }
+                                    if (routeOptions.isNotEmpty()) {
+                                        PlayerControlChip("线路") {
+                                            playerMenu = PlayerMenu.Routes
+                                            areControlsVisible = true
+                                        }
+                                    }
+                                    PlayerControlChip("比例") {
+                                        playerMenu = PlayerMenu.Aspect
+                                        areControlsVisible = true
+                                    }
+                                }
+                                if (episodeOptions.isNotEmpty()) {
+                                    PlayerControlChip("选集") {
+                                        playerMenu = PlayerMenu.Episodes
+                                        areControlsVisible = true
+                                    }
+                                }
+                                PlayerControlChip("${playbackSpeed}x") {
+                                    playerMenu = PlayerMenu.Speed
+                                    areControlsVisible = true
+                                }
+
+                                if (isLandscape) {
+                                    // 核心：全屏/横屏切换按钮
+                                    IconButton(
+                                        onClick = { toggleFullScreen() },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.FullscreenExit,
+                                            contentDescription = "退出全屏",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                } else {
+                                    // 半屏「点击放大」：带文字的按钮比 24dp 纯图标好点得多
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.White.copy(alpha = 0.16f))
+                                            .clickable { toggleFullScreen() }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Fullscreen,
+                                            contentDescription = "放大到全屏",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "全屏",
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -1221,7 +1406,88 @@ fun MobileVideoPlayer(
             }
         }
 
-        // 4. 横屏全屏电视直播：左侧滑动/轻点半透明换台抽屉
+        // 4. 全屏 / 半屏共用控制面板：右侧抽屉，从右滑入
+        AnimatedVisibility(
+            visible = playerMenu != PlayerMenu.None && !isLocked,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                PlayerMenuPanel(
+                    menu = shownMenu,
+                    episodes = episodeOptions,
+                    routes = routeOptions,
+                    currentEpisodeId = currentEpisodeId,
+                    currentRouteIndex = currentRouteIndex,
+                    speed = playbackSpeed,
+                    aspectMode = aspectMode,
+                    autoPlayNext = autoPlayNext,
+                    isLandscape = isLandscape,
+                    // 只在选集面板显示连播工具：倍速 / 比例 / 线路面板需要完整高度把档位列全，
+                    // 否则多集影片里倍速面板只剩 3 个可见档位，其余得滚动（11-09 真机实测）。
+                    showSeriesTools = !isLive && episodeOptions.size > 1 &&
+                        shownMenu == PlayerMenu.Episodes,
+                    hasNextEpisode = hasNextEpisode,
+                    onDismiss = { playerMenu = PlayerMenu.None },
+                    onMenuChange = { playerMenu = it },
+                    onSelectEpisode = { ep -> selectEpisode(ep) },
+                    onSelectRoute = { index ->
+                        playerMenu = PlayerMenu.None
+                        onSelectRoute?.invoke(index)
+                    },
+                    // 选完即收：倍速 / 比例都是单次选择，留在面板上还得再点一次关闭
+                    onSpeedChange = {
+                        playbackSpeed = it
+                        playerMenu = PlayerMenu.None
+                    },
+                    onAspectChange = {
+                        aspectMode = it
+                        playerMenu = PlayerMenu.None
+                    },
+                    onAutoPlayNextChange = { autoPlayNext = it },
+                    onNextEpisode = { playNextEpisode() }
+                )
+            }
+        }
+
+        // 5. 锁屏态：整屏只剩左上角一枚解锁按钮，控制条 / 手势 / 双击已全部屏蔽
+        if (isLocked) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(start = if (isLandscape) 32.dp else 16.dp, top = 12.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.Black.copy(alpha = 0.68f))
+                    .clickable {
+                        isLocked = false
+                        areControlsVisible = true
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = "解除锁定",
+                    tint = Color.White,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "点击解锁",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // 6. 横屏全屏电视直播：左侧滑动/轻点半透明换台抽屉
         AnimatedVisibility(
             visible = isLandscape && isLive && isChannelDrawerOpen,
             enter = slideInHorizontally { -it } + fadeIn(),
@@ -1413,6 +1679,29 @@ fun MobileVideoPlayer(
 /**
  * 递归查找宿主 Activity
  */
+/** 控制条上的小号文字按钮：半透明底 + 单行文字，禁用态压暗且不可点。 */
+@Composable
+private fun PlayerControlChip(
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = if (enabled) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.clickable(enabled = enabled) { onClick() }
+    ) {
+        Text(
+            text = label,
+            color = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+        )
+    }
+}
+
 fun findActivity(context: Context): Activity? {
     var ctx = context
     while (ctx is ContextWrapper) {

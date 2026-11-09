@@ -977,7 +977,23 @@ fun MovieDetailScreen(
                                     playSession.durationMs = total
                                 },
                                 // 历史列表续播：只有自动起播那一次非 0，播放器内部只消费一次。
-                                initialPositionMs = pendingResumeMs
+                                initialPositionMs = pendingResumeMs,
+                                // 全屏内选集 / 换线路 / 上下集：横屏时 B 层内容 alpha=0 完全不可达，
+                                // 这组参数让播放层自己提供右侧抽屉，选完直接复用同一个 startPlayback。
+                                episodeOptions = currentRoute.episodes,
+                                routeOptions = mergedData.routes,
+                                currentEpisodeId = selectedEpisodeId,
+                                currentRouteIndex = selectedRouteIndex,
+                                onSelectEpisode = { picked -> startPlayback(picked) },
+                                onSelectRoute = { index ->
+                                    selectedRouteIndex = index
+                                    // 与详情页「播放源」chip 同一套逻辑：切线路后归到新线路第 1 集，
+                                    // 播放中立刻换流，不沿用旧 episodeId。
+                                    val firstEp = mergedData.routes.getOrNull(index)
+                                        ?.episodes?.firstOrNull()
+                                    selectedEpisodeId = firstEp?.episodeId ?: 1
+                                    if (firstEp != null) startPlayback(firstEp)
+                                }
                             )
                         }
 
