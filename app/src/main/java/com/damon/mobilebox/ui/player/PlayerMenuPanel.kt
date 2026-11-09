@@ -116,6 +116,8 @@ fun PlayerMenuPanel(
     // 「当前时间」自定义跳过点需要的实时播放进度（只在设置面板打开时由播放器传入）
     currentPositionMs: Long = 0L,
     durationMs: Long = 0L,
+    // ---- P2：截图 ----
+    onCaptureFrame: () -> Unit = {},
     onIntroSkipChange: (Int) -> Unit = {},
     onOutroSkipChange: (Int) -> Unit = {},
     onLongPressSpeedChange: (Float) -> Unit = {},
@@ -261,6 +263,7 @@ fun PlayerMenuPanel(
                     doubleTapSeekSec = doubleTapSeekSec,
                     currentPositionMs = currentPositionMs,
                     durationMs = durationMs,
+                    onCaptureFrame = onCaptureFrame,
                     onIntroSkipChange = onIntroSkipChange,
                     onOutroSkipChange = onOutroSkipChange,
                     onLongPressSpeedChange = onLongPressSpeedChange,
@@ -414,6 +417,7 @@ private fun AdvancedSettingsPanel(
     doubleTapSeekSec: Int,
     currentPositionMs: Long,
     durationMs: Long,
+    onCaptureFrame: () -> Unit,
     onIntroSkipChange: (Int) -> Unit,
     onOutroSkipChange: (Int) -> Unit,
     onLongPressSpeedChange: (Float) -> Unit,
@@ -464,6 +468,38 @@ private fun AdvancedSettingsPanel(
             options = PlayerAdvancedOptions.doubleTapSeconds.map { PlayerAdvancedOptions.seekLabel(it) },
             selectedIndex = PlayerAdvancedOptions.doubleTapSeconds.indexOf(doubleTapSeekSec).coerceAtLeast(0)
         ) { index -> onDoubleTapSeekChange(PlayerAdvancedOptions.doubleTapSeconds[index]) }
+
+        // ---- P2-1 截图：只抓视频 Surface，不叠加控制条 / HUD ----
+        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.12f))
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text("播放工具", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            "把当前视频画面存进相册 Pictures/MobileBox，不含控制条与手势提示",
+            color = Color.White.copy(alpha = 0.45f),
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+        )
+        Spacer(modifier = Modifier.height(7.dp))
+        Surface(
+            color = MaterialTheme.colorScheme.primary,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.clickable { onCaptureFrame() }
+        ) {
+            Text(
+                text = "保存当前画面",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+            )
+        }
     }
 }
 
@@ -512,7 +548,7 @@ private fun SettingsChipRow(
                     color = if (customSelected) MaterialTheme.colorScheme.primary
                     else Color.White.copy(alpha = 0.10f),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.clickable { onPickCurrent?.invoke() }
+                    modifier = Modifier.clickable { onPickCurrent() }
                 ) {
                     Text(
                         text = currentChipLabel.orEmpty(),

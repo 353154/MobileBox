@@ -10,11 +10,14 @@ import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.TrafficStats
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -227,6 +230,14 @@ fun MobileVideoPlayer(
     var duration by remember { mutableLongStateOf(0L) }
     var bufferedPosition by remember { mutableLongStateOf(0L) }
     var areControlsVisible by remember { mutableStateOf(true) }
+
+    // ---- P2-1 截图：持有渲染视图引用，PixelCopy 直接抓视频 Surface（不改 surface type） ----
+    val playerViewRef = remember { mutableStateOf<PlayerView?>(null) }
+    // ---- P2-1 时移回看：直播流是否可回拖、以及距离直播边缘的毫秒数 ----
+    var liveTimeshiftSupported by remember { mutableStateOf(false) }
+    var liveOffsetMs by remember { mutableLongStateOf(0L) }
+    // 实测判定「这个源其实没有 DVR」后置 true；换台 / 重新起播（首帧未出）时复位再重判。
+    var liveTimeshiftRejected by remember { mutableStateOf(false) }
 
     // ---- P0 控制面板：倍速 / 画面比例 / 锁屏 / 右侧抽屉 / 自动连播 ----
     // 都是「播放器实例级」设置，换集换线路沿用同一个 ExoPlayer 实例，不需要持久化。
@@ -694,6 +705,15 @@ fun MobileVideoPlayer(
             currentPosition = exoPlayer.currentPosition.coerceAtLeast(0L)
             duration = exoPlayer.duration.coerceAtLeast(0L)
             bufferedPosition = exoPlayer.bufferedPosition.coerceAtLeast(0L)
+            // P2-1 时移：只有直播窗口声明可 seek 才开放回看。currentLiveOffset 是距直播边缘
+            // 的毫秒数，既用来显示「落后直播多久」，也用来算「回到直播」的 seek 目标。
+            if (isLive) {
+                if (!hasFirstFrame) liveTimeshiftRejected = false
+                liveTimeshiftSupported = exoPlayer.isCurrentMediaItemSeekable &&
+                    hasFirstFrame && !liveTimeshiftRejected
+                val offset = exoPlayer.currentLiveOffset
+                liveOffsetMs = if (offset == C.TIME_UNSET || offset < 0L) 0L else offset
+            }
             // 只在真的拿到了可播放的时长后上报，避免起播阶段把「看到 00:00」写进历史。
             if (hasFirstFrame && currentPosition > 0L && duration > 0L) {
                 progressCallback?.invoke(currentPosition, duration)
@@ -790,6 +810,34 @@ fun MobileVideoPlayer(
         gestureSession.lastHintAt = SystemClock.uptimeMillis()
     }
     val hideHint: () -> Unit = { hintVisible = false }
+
+    // P2-1 时移：不少 IPTV 源虽然把窗口声明成 seekable，其实没有 DVR 缓冲，
+    // seekTo 之后会被立刻弹回直播边缘。所以点一次就实测校验，没退回去就把整行置灰并说明原因，
+    // 不留「点了没反应」的假入口。
+    val performLiveShift: (Int) -> Unit = { sec ->
+        exoPlayer.seekTo((exoPlayer.currentPosition - sec * 1000L).coerceAtLeast(0L))
+        Handler(Looper.getMainLooper()).postDelayed({
+            val offset = exoPlayer.currentLiveOffset
+            if (liveTimeshiftSupported &&
+                exoPlayer.isCurrentMediaItemLive &&
+                offset != C.TIME_UNSET &&
+                offset < sec * 500L
+            ) {
+                liveTimeshiftRejected = true
+                liveTimeshiftSupported = false
+                liveOffsetMs = 0L
+                Toast.makeText(context, "当前直播源没有回看缓冲（DVR），无法时移", Toast.LENGTH_SHORT).show()
+            }
+        }, 1200L)
+    }
+
+    // P2-1 截图：面板里点「保存当前画面」→ 抓当前视频帧存相册 → Toast 回执，顺手收起面板。
+    val captureFrame: () -> Unit = {
+        VideoFrameCapture.capture(context, playerViewRef.value) { _, message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+        playerMenu = PlayerMenu.None
+    }
 
     // 兜底：手势收尾回调在 tap/drag 两个检测器竞争时偶发丢失，会让提示一直挂在画面上。
     // 只要 1.2 秒内没有新的手势更新、且手指已抬起，就强制收起。
@@ -1094,6 +1142,7 @@ fun MobileVideoPlayer(
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
+                        playerViewRef.value = this
                         player = exoPlayer
                         useController = false
                         setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
@@ -1693,6 +1742,17 @@ fun MobileVideoPlayer(
                             }
                         }
                     } else {
+                        // P2-1 时移回看：源不支持 seek 时整行变灰且按钮不可用，不做「拨了没反应」的假入口
+                        if (isLandscape) {
+                            LiveTimeshiftRow(
+                                supported = liveTimeshiftSupported,
+                                offsetMs = liveOffsetMs,
+                                onShift = { sec -> performLiveShift(sec) },
+                                onBackToLive = {
+                                    exoPlayer.seekTo(exoPlayer.currentPosition + liveOffsetMs)
+                                }
+                            )
+                        }
                         // 直播专属底栏：横屏专有优化布局（状态指示 + 节目单选台入口 + 全屏切换）
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1838,7 +1898,9 @@ fun MobileVideoPlayer(
                     onDoubleTapSeekChange = { doubleTapSeekSec = it; persistAdvanced() },
                     // 「当前时间」选项要读实时进度；只在设置面板打开时传，避免其它面板每秒重组。
                     currentPositionMs = if (playerMenu == PlayerMenu.Settings) currentPosition else 0L,
-                    durationMs = duration
+                    durationMs = duration,
+                    // P2-1 截图：抓当前视频帧存相册
+                    onCaptureFrame = captureFrame
                 )
             }
         }
@@ -2234,8 +2296,41 @@ fun MobileVideoPlayer(
 }
 
 /**
- * 递归查找宿主 Activity
+ * P2-1 直播时移回看条。横屏直播控制条上方一行：回退 10 / 30 / 60 秒 + 回到直播边缘。
+ * 只有 `isCurrentWindowSeekable` 为真才认为源带 DVR 窗口；不支持时全部置灰并明确写原因。
  */
+@Composable
+private fun LiveTimeshiftRow(
+    supported: Boolean,
+    offsetMs: Long,
+    onShift: (Int) -> Unit,
+    onBackToLive: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (supported) "时移回看 · 落后直播 ${formatTime(offsetMs)}"
+            else "当前直播源不支持时移",
+            color = Color.White.copy(alpha = if (supported) 0.85f else 0.45f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        listOf(10, 30, 60).forEach { sec ->
+            PlayerControlChip(label = "-${sec}s", enabled = supported) { onShift(sec) }
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        PlayerControlChip(
+            label = "回到直播",
+            enabled = supported && offsetMs > 0L
+        ) { onBackToLive() }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+}
+
 /** 控制条上的小号文字按钮：半透明底 + 单行文字，禁用态压暗且不可点。遵循 Emil Kowalski 按压反馈与等宽数字。 */
 @Composable
 private fun PlayerControlChip(
@@ -2280,6 +2375,9 @@ private fun PlayerControlChip(
     }
 }
 
+/**
+ * 递归查找宿主 Activity
+ */
 fun findActivity(context: Context): Activity? {
     var ctx = context
     while (ctx is ContextWrapper) {

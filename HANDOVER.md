@@ -1,7 +1,7 @@
 # MobileBox 交接与开发维护文档
 
-> **文档版本**：v3.41（11-09 14:05 **全量收尾**：预告片验收口径对齐 ROADMAP + 删除 `PlayerDetailScreen` 不可达死链 · 8.43 · **P2 待重新排期，尚未开工**；延续 8.42 / v3.40 最终版）
-> **更新时间**：2026-11-09 14:05
+> **文档版本**：v3.42（11-09 19:45 **P2 批次1 入库**：播放截图 + 直播时移回看（降级保护）· 8.44 · 截图已真机验证、时移待补验；批次2 弹幕/浮窗与批次3 DLNA/双核**未开工**）
+> **更新时间**：2026-11-09 19:45
 > **分支**：`main` ｜ **远端**：`https://github.com/353154/MobileBox.git`（私有仓库 Private）
 > **当前规模**：64 个 Kotlin 文件，约 21k 行
 > **安全声明**：GitHub 远端仓库代码纯净无任何内置配置/私有Token，凭据仅在本地 `local.properties` 自用注入或在 App 内由用户自行配置。
@@ -53,9 +53,10 @@
 | `ui/components/BingWallpaper.kt` | 5 张 Bing 壁纸缓存 + 轮播 + Ken Burns + `AmbientBackdrop`（海报模糊 / 壁纸回落） | 首帧回调后淡出；氛围底只覆盖视频下方，见 10.4 |
 | `ui/components/NavGlyphIcon.kt` | 5 枚自绘底栏图标（线框/实心双态） | 线宽统一靠这里 |
 | `ui/components/HorizontalScrollFadingEdge.kt` | 横向滚动双向渐隐 | 按可滚方向动态 |
-| `ui/player/MobileVideoPlayer.kt` | **点播/直播播放层**：ExoPlayer 封装 + 直播多线路自动切换状态机 + 全屏手势 + 手势 HUD + 加载态 / 失败上报 | 切换相关状态不能 `remember(streamUrl)`，见 3.1；手势性能结构见 10.1；新增 4 个受控参数与判重坑见 10.5 |
+| `ui/player/MobileVideoPlayer.kt` | **点播/直播播放层**：ExoPlayer 封装 + 直播多线路自动切换状态机 + 全屏手势 + 手势 HUD + 加载态 / 失败上报 + P2 截图入口与时移回看行 | 切换相关状态不能 `remember(streamUrl)`，见 3.1；手势性能结构见 10.1；新增 4 个受控参数与判重坑见 10.5；`isCurrentMediaItemSeekable` 对 IPTV 会假阳性，必须实测校验，见 8.44 |
 | `ui/player/PipController.kt` | 画中画状态与参数（playerActive / 画面比例 / visibleRoute 校验） | 见 10.2 |
 | `ui/player/PlayerModels.kt` | 播放数据模型：`VideoEpisode` / `VideoRoute` / `VideoDetailData` | `VideoRoute.displayName()` 是播放源名称唯一出口；`VideoDetailData` 被解析层 / 仓库 / 观影记录 / 详情页广泛引用，**不可删**。`createFromMovie()` 是详情页「查无任何数据」时的兜底 mock，属既有行为，未动 |
+| `ui/player/VideoFrameCapture.kt` | **P2 播放截图**：`PixelCopy` 抓 `PlayerView` 的 Surface 存相册 `Pictures/MobileBox` | **绝不要改成 `surface_type = texture_view`**（会动已验收的比例 / 性能 / HDR 链路）；只抓视频帧，不含控制条 / HUD，见 8.44 |
 | ~~`ui/player/PlayerDetailScreen.kt`~~ | **已删除**（14:05 全量收尾） | 旧独立播放页壳，唯一调用点在 `AnimatedMainScreen` 的永不可达分支；连同 `PlayerActionButton` 一并移除，见 8.43 |
 | `data/tvbox/TvBoxParser.kt` | 订阅 JSON / M3U / XMLTV 解析 | EPG 三种格式都在这里 |
 | `data/tvbox/TvBoxRepository.kt` | **唯一数据源**（列表/详情/EPG/全站搜索/选中站点） | `cacheInitialized` 保证 `initFromCache` 幂等，见 7.2；首启自动订阅见 8.5 |
@@ -1212,6 +1213,30 @@ B 层全透明、时间轴行、X/IG 跳转全部未动。待入库文件复核�
 
 ---
 
+### 8.44 P2 批次1：播放截图 + 直播时移回看（2026-11-09 19:45，截图已真机验证，时移待补验）
+
+> 用户 15:30 拍板 **A 档**（P2 六项全做，正式解禁 DLNA 投屏与双核解码，弹幕走第三方 API，沿用真机自测授权）。本批只做**批次1**，按用户 19:34 指令「把你的改动提交做好交接，和工作日志记录」入库。**批次2（弹幕 / 应用内悬浮窗）与批次3（DLNA / 双核）一行代码都没写。**
+
+- **① 分支事故与恢复（务必知悉）**：15:16 工作区被另一条流程切到 `feat/emil-ui-motion`，本批代码被 `git stash` 收走。该流程已把 4 个动效文件（`CupertinoSwitch.kt` / `StandardDialog.kt` / `StandardPosterCard.kt` / `MovieDetailScreen.kt`）提交为 `d1189e1`「全局 UI 与交互动效升级」并 push，`main` 与 `feat/emil-ui-motion` 现在同指 `d1189e1`。19:34 `git stash pop` 时 `MobileVideoPlayer.kt` 出现**单处冲突**：上游把 `PlayerControlChip` 的 KDoc 改成「遵循 Emil Kowalski 按压反馈与等宽数字」并在其内部加了 `graphicsLayer` 按压缩放 + `tnum` 等宽数字，本批在同一位置插入了 `LiveTimeshiftRow`。已合并为「`LiveTimeshiftRow` 在前、`PlayerControlChip` 在后并沿用上游新 KDoc」，`findActivity` 的 KDoc 一并补回。
+- **② 截图实现（`ui/player/VideoFrameCapture.kt`，新增 110 行）**
+  - `PixelCopy` 直接抓 `PlayerView.videoSurfaceView` 的 `Surface`，**刻意不改 `surface_type`**：换 TEXTURE_VIEW 会动到已验收的画面比例 / 解码性能 / HDR 链路，代价远大于收益。
+  - 存 `MediaStore` 的 `Pictures/MobileBox`，`MobileBox_yyyyMMdd_HHmmss.jpg`，JPEG 92；API 29+ 走 `IS_PENDING` 事务（失败回滚删除），API 24~28 回退 `insertImage`。
+  - 拿不到 `SurfaceView` / Surface 无效 / 首帧未出时**明确 Toast 说明原因**，不静默失败。
+  - 入口在设置面板底部新增「播放工具 → 保存当前画面」（带说明文字）；`PlayerMenuPanel` 与 `AdvancedSettingsPanel` 各加一个默认 `{}` 的 `onCaptureFrame` 参数，其余调用链零改动。
+- **③ 时移回看实现**
+  - 横屏直播控制条上方新增 `LiveTimeshiftRow`：`时移回看 · 落后直播 mm:ss` + `-10s / -30s / -60s` + `回到直播`。
+  - 数据源是 `exoPlayer.currentLiveOffset`（距直播边缘毫秒）与 `isCurrentMediaItemSeekable`，每 500ms 的进度轮询里同步，`C.TIME_UNSET / <0` 一律归 0。
+  - **关键坑：`isCurrentMediaItemSeekable` 对 IPTV HLS 会假阳性** —— 实测这个 CCTV-1 源声明可 seek 但没有 DVR 缓冲，`seekTo` 后立刻弹回直播边缘。因此 `performLiveShift` 在 seek 后 1200ms 复测 `currentLiveOffset`，若没退回去（`offset < sec * 500`）就置 `liveTimeshiftRejected`、把整行置灰并 Toast「当前直播源没有回看缓冲（DVR），无法时移」，**不留「点了没反应」的假入口**。换台 / 首帧重出时复位再判。
+- **④ 验证状态（如实记录，不要当成全绿）**
+  - **已验**：截图链路真机通过 —— 点「保存当前画面」后相册生成 `MobileBox_20261109_150406.jpg`，**2640×1101 纯视频帧，无控制条 / HUD / 状态栏**。
+  - **已验**：时移行在横屏直播下正确渲染，与「正在直播 · CCTV-1」是上下两行、无重叠、无裁切。
+  - **未验完**：时移按钮的点击命中与置灰降级。原因是横屏控制条 4 秒自动收起，`input tap` 常落在已收起的画面上；随后 15:16 又发生切分支，最后几次点击是在旧 APK 上做的。**恢复后重跑一次即可确认**：先 `uiautomator dump` 拿真实坐标（`-10s` 在 `(1987,970)`、`节目单` 在 `(2317,1102)`），再在 dump 后 1 秒内点击。
+- **⑤ 编译与装机**：`assembleDebug` **BUILD SUCCESSFUL in 26s**，只剩 2 条既有警告（`1223` Elvis、`2093` safe call），**无新增警告 / 错误**；`adb install -r` **Success**（`3B1F67EA9BBUHK76`）。按门禁交付时不再逐项自测。
+- **⑥ 明确没动**：详情页 A/B 层级与命中判定、原地播放、共享转场、PiP 门控、EPG 抽屉与自动定位、跳过片头片尾与 `player_advanced_prefs`、手势链（`onDoubleTap` / `onLongPress` / 亮度音量横滑）、3D 陀螺仪、下拉刷新、TMDB 零配置凭据链路。`PlayerControlChip` 只沿用上游动效，未回退。
+- **⑦ 批次2 / 3 未开工**：弹幕（第三方 API，需先定接口与匹配策略）、应用内悬浮窗（要把播放实例上提到 Activity 级，会碰已验收播放器架构）、DLNA 投屏（SSDP + SOAP）、双核解码（IJK/MPV so + Player 抽象层，包体积与 so 兼容风险最高）。
+
+---
+
 ## 九、构建、部署与调试
 
 ```bash
@@ -1367,7 +1392,11 @@ cd /Users/damon/Documents/MobileBox && ./gradlew assembleDebug
 - **播放器 P0 全屏控制面板六项**：2026-11-09 12:2x 用户「验收通过」，已勾选 ROADMAP 并提交推送，见 8.38。
 - **播放器 P1 六项**（长按倍速 / 双击快进退 / 顶部网速与分辨率 / 音轨字幕 / 跳过片头片尾 / 直播 EPG）+ **13:52 两条反馈订正**（PiP 菜单残留、跳过片头片尾自定义时间）：**2026-11-09 13:56 用户「验收通过提交」**，ROADMAP 新增两条补充迭代并勾选、CHANGELOG 已补，`HANDOVER.md` / `MobileVideoPlayer.kt` / `PlayerMenuPanel.kt` 随本次提交入库并推送。主体代码此前已随 `8041385` 入库。见 8.41 / 8.42。
 - **全量收尾（14:05 完成）**：预告片验收口径对齐 ROADMAP、`PlayerDetailScreen` 不可达死链清理，见 8.43；ROADMAP 15:30 批仍按门禁保持未勾。
-- **P2 待重新排期（用户 14:05 拍板「先全量收尾再开 P2」，本轮未开工）**：解码 / 内核切换、时移回看、DLNA 投屏、弹幕、截图、应用内悬浮窗。**已定**：弹幕数据源走第三方弹幕 API、沿用 Agent 真机自测授权。**未定**：是否解禁 DLNA 投屏与双核解码（分别被 8.38「历史假功能不要加回」与「Step 3.1 用户已明确跳过」压着），以及六项全做还是只做能真闭环的功能。DLNA / 离线缓存 / 分享属历史假功能，**不要加回**（除非用户明确解禁）。
+- **P2 已开工（15:30 用户拍板 A 档：六项全做并解禁 DLNA + 双核）**：
+  - **批次1 已完成并入库（19:45）**：播放截图（`PixelCopy` 抓 `PlayerView` Surface 存相册）+ 直播时移回看（`-10s/-30s/-60s` + 回到直播，含「源无 DVR 就置灰并说明」的实测校验）。截图已真机验证，**时移点击命中待补验**，见 8.44。
+  - **批次2 未开工**：第三方弹幕 API、应用内悬浮窗。
+  - **批次3 未开工**：DLNA 投屏（SSDP + SOAP）、双核解码（IJK/MPV + Player 抽象层）。
+  - 历史口径：DLNA / 离线缓存 / 分享曾被 8.38 判为「历史假功能不要加回」、Step 3.1 双核曾被用户跳过，**这两条已由 15:30 的 A 档正式解禁**；但解禁 ≠ 已有实现，批次3 仍需从零做真功能，不许加回拨了没反应的假入口。
 - **阶段二已全部关闭**（Step 2.1 / 2.2 / 2.3 / 2.4 均验收通过）
 - **详情页原地播放 + 播放源自动接力 + 线路 chip 站点名**：2026-11-07 用户验收通过并已提交，见 10.4 / 10.5。
 - **单线路影片也显示播放源**：2026-11-07 用户验收通过，见 10.3；独立播放页（直播 / 横屏）维持原样，用户明确不改。
