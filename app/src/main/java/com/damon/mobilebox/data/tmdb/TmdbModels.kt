@@ -492,6 +492,35 @@ data class TmdbRelatedWork(
     val overview: String = ""
 )
 
+/**
+ * TMDB `/3/{type}/{id}/videos` 的视频条目（只保留 YouTube）。
+ * `key` 是 11 位 YouTube videoId，封面与跳转都靠它。
+ */
+@Immutable
+data class TmdbVideo(
+    val key: String = "",
+    val name: String = "",
+    /** Trailer / Teaser / Clip / Featurette / Behind the Scenes 等。 */
+    val type: String = "",
+    val site: String = "",
+    val official: Boolean = false
+)
+
+/** videos 接口顶层响应。请求时**不要带 language**，详见 `TmdbRepository.videos()`。 */
+internal data class TmdbVideoResponse(
+    val results: List<TmdbVideoDto>? = null
+)
+
+internal data class TmdbVideoDto(
+    val id: String? = null,
+    val key: String? = null,
+    val name: String? = null,
+    val type: String? = null,
+    val site: String? = null,
+    val official: Boolean? = null,
+    @SerializedName("published_at") val publishedAt: String? = null
+)
+
 /** 一集的 TMDB 补充资料。`episodeId` 是**采集站集号**（1-based 尽力映射），不是 TMDB 季内编号。 */
 @Immutable
 data class TmdbEpisodeInfo(

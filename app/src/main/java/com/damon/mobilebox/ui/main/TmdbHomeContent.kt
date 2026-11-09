@@ -108,7 +108,6 @@ import com.damon.mobilebox.data.tmdb.TmdbPerson
 import com.damon.mobilebox.data.tmdb.TmdbRegionFilter
 import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.data.watch.PlaybackSettings
-import com.damon.mobilebox.ui.components.HeroBlurBackdrop
 import com.damon.mobilebox.ui.components.HeroHeadline
 import com.damon.mobilebox.ui.components.HeroPosterPager
 import com.damon.mobilebox.ui.components.HomeBaseColor
@@ -516,30 +515,20 @@ fun TmdbHomeContent(
                     alpha = if (veilProgress.value >= 0.999f) 0f else 1f
                 }
         ) {
-            // ---- A 层 1：固定海报（不位移、不淡出）----
+            // ---- A 层 1：固定海报与模糊延续（同图同页原子渲染，无缝平移绝无闪烁）----
             if (heroEntries.isNotEmpty()) {
                 HeroPosterPager(
                     entries = heroEntries,
                     pagerState = pagerState,
                     height = heroHeight,
+                    fadeFromPx = heroHeightPx * 0.50f,
+                    fadeToPx = heroHeightPx * 0.82f,
                     // 滚动进度在 draw 阶段读，不在组合阶段读：否则每滚一帧整页重组一次。
                     zoom = { scrollState.value / heroHeightPx }
                 )
             }
 
-            // ---- A 层 2：海报的模糊延续（从海报中下部平滑接管，并将海报色彩一直延续到「正在热映」及下方区域）----
-            HeroBlurBackdrop(
-                entries = heroEntries,
-                pagerState = pagerState,
-                fadeFromPx = heroHeightPx * 0.50f,
-                fadeToPx = heroHeightPx * 0.82f,
-                decayFromPx = heroHeightPx * 1.35f,
-                decayToPx = heroHeightPx * 1.95f,
-                decayAlpha = 0.82f,
-                modifier = Modifier.fillMaxSize()
-            )
-
-            // ---- A 层 3：整屏压暗（海报区压狠、榜单区回落，让模糊纹理透出来）----
+            // ---- A 层 2：整屏压暗（海报区压狠、榜单区回落，让模糊纹理透出来）----
             HomeScrim(
                 heroFraction = configuration.screenHeightDp
                     .let { heroHeight.value / it.coerceAtLeast(1) },

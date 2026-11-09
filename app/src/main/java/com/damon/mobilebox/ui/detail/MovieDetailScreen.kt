@@ -1,7 +1,10 @@
 package com.damon.mobilebox.ui.detail
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
@@ -65,11 +68,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
+import com.damon.mobilebox.data.tmdb.TmdbClient
 import com.damon.mobilebox.data.tmdb.TmdbEpisodeInfo
 import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tmdb.TmdbRelatedWork
 import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.data.tmdb.TmdbSourceFinder
+import com.damon.mobilebox.data.tmdb.TmdbVideo
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.watch.FavoriteItem
 import com.damon.mobilebox.data.watch.WatchStore
@@ -343,8 +348,8 @@ fun MovieDetailScreen(
 
     // 剧照只在真的刮到时才出现。没有数据就整块隐藏 ——
     // 成品页里留一条「测试数据占位」比少一个区块更难解释。
-    // 预告片已按用户要求整体去掉（TMDB 只返回 YouTube 链接，国内是 SNI 阻断，
-    // 点了打不开；与其留一排点了没反应的卡片，不如只保留能直连出图的剧照）。
+    // 11-09 接回预告片：封面走 Worker 的 /yt/thumb 转发（img.youtube.com 国内不可达），
+    // 点击优先 YouTube App → 浏览器，都不行会明确提示，不留「点了没反应」的卡片。
     val stills = tmdbMeta?.stills.orEmpty()
     // 剧照查看器：null = 关闭；非 null 表示「从第几张打开」，进全屏 HorizontalPager。
     var stillViewerStart by remember { mutableStateOf<Int?>(null) }
@@ -385,11 +390,19 @@ fun MovieDetailScreen(
     // 拿不到就整块隐藏，选集 chips 照旧保留、播放逻辑完全不受影响。
     var relatedWorks by remember(movieId) { mutableStateOf(emptyList<TmdbRelatedWork>()) }
     var episodeInfos by remember(movieId) { mutableStateOf(emptyMap<Int, TmdbEpisodeInfo>()) }
+    var trailers by remember(movieId) { mutableStateOf(emptyList<TmdbVideo>()) }
     val episodeCountForMeta = mergedData.routes.firstOrNull()?.episodes?.size ?: 0
     LaunchedEffect(tmdbMeta?.tmdbId, tmdbMeta?.mediaType) {
         val meta = tmdbMeta ?: return@LaunchedEffect
         relatedWorks = runCatching {
             TmdbRepository.relatedWorks(meta.mediaType, meta.tmdbId)
+        }.getOrNull().orEmpty()
+    }
+    // 独立 effect 并行拉，不阻塞相关作品。videos 接口不能带 language，见 Repository 注释。
+    LaunchedEffect(tmdbMeta?.tmdbId, tmdbMeta?.mediaType) {
+        val meta = tmdbMeta ?: return@LaunchedEffect
+        trailers = runCatching {
+            TmdbRepository.videos(meta.mediaType, meta.tmdbId)
         }.getOrNull().orEmpty()
     }
     LaunchedEffect(tmdbMeta?.tmdbId, tmdbMeta?.mediaType, episodeCountForMeta) {
@@ -1396,11 +1409,31 @@ fun MovieDetailScreen(
                                 }
                             }
 
+                            // 预告片：复用原本预留的 order = 5 空槽（分类与剧照之间），
+                            // EntranceGroupCount 仍是 8，整条入场时间轴不动。
+                            if (trailers.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(28.dp))
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .entranceMotion(entranceClock, order = 5)
+                                ) {
+                                    SectionTitle("预告片") {
+                                        Text(
+                                            text = "${trailers.size} 段",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LocalBTextColors.current.secondary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    TrailerRow(trailers) { video -> openTrailer(context, video) }
+                                }
+                            }
+
                             Spacer(modifier = Modifier.height(28.dp))
 
-                            // 5. 剧照：TMDB backdrops 全量横滑，点任意一张进全屏查看器
-                            //    （入场 order = 6；order 5 空着 —— 原来那是预告片那一组，
-                            //    删掉后不重排，免得动到整条入场时间轴）
+                            // 剧照：TMDB backdrops 全量横滑，点任意一张进全屏查看器
+                            //    （入场 order = 6，与相关作品同组）
                             if (stills.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(28.dp))
                                 Column(
@@ -1626,6 +1659,113 @@ private fun FavoriteToggle(contained: Boolean, isFavorite: Boolean, onClick: () 
  * 也让「看图」这个动作有明确入口（以前三张缩略图点了没反应）。
  * 缺图 / 死链统一走 `PosterImage` 骨架，别再留一块灰板。
  */
+/**
+ * 预告片横滑（分类与剧照之间，复用 `order = 5` 空槽）。
+ *
+ * 封面走 Worker 的 `/yt/thumb` 转发 —— `img.youtube.com` 在国内不可达，直接用原图
+ * 只会剩一片骨架。点卡片优先唤起 YouTube App，没装就走浏览器；两者都失败时给明确
+ * 提示，不做「点了没反应」的静默失败。关 ripple，避免整卡铺出选中框。
+ */
+@Composable
+private fun TrailerRow(items: List<TmdbVideo>, onOpen: (TmdbVideo) -> Unit) {
+    val primary = LocalBTextColors.current.primary
+    val secondary = LocalBTextColors.current.secondary
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(
+            items = items,
+            key = { it.key },
+            contentType = { "trailer_card" }
+        ) { video ->
+            Column(
+                modifier = Modifier
+                    .width(220.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onOpen(video) }
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(12.dp))
+                ) {
+                    // PosterImage 输出「骨架 + 真图」两个平级节点，必须放进 Box 叠放。
+                    PosterImage(
+                        url = trailerThumbUrl(video.key),
+                        title = null,
+                        seed = "trailer_${video.key}",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .align(Alignment.Center),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = "播放预告片",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = video.name.ifBlank { trailerTypeLabel(video.type) },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = trailerTypeLabel(video.type) + if (video.official) " · 官方" else "",
+                    fontSize = 11.sp,
+                    color = secondary,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** Worker 转发 YouTube 缩略图（只转发 KB 级小图，不碰视频流）。 */
+private fun trailerThumbUrl(key: String): String =
+    "${TmdbClient.PROXY_BASE}/yt/thumb/$key?t=${TmdbClient.CLIENT_TOKEN}"
+
+private fun trailerTypeLabel(type: String): String = when (type.lowercase()) {
+    "trailer" -> "预告片"
+    "teaser" -> "先导预告"
+    "clip" -> "片段"
+    "featurette" -> "幕后特辑"
+    "behind the scenes" -> "幕后花絮"
+    else -> type.ifBlank { "视频" }
+}
+
+/** 打开预告片：YouTube App → 浏览器 → 明确提示。国内 YouTube 可能不可达，如实告知用户。 */
+private fun openTrailer(context: Context, video: TmdbVideo) {
+    val webUrl = "https://www.youtube.com/watch?v=${video.key}"
+    val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube://${video.key}"))
+    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl))
+    val opened = runCatching {
+        context.startActivity(appIntent)
+        true
+    }.getOrElse {
+        runCatching {
+            context.startActivity(webIntent)
+            true
+        }.getOrDefault(false)
+    }
+    if (!opened) {
+        Toast.makeText(context, "无法打开预告片，请检查是否能访问 YouTube", Toast.LENGTH_LONG).show()
+    }
+}
+
 @Composable
 private fun StillsRow(stills: List<String>, onOpen: (Int) -> Unit) {
     val cardWidth = LocalConfiguration.current.screenWidthDp.dp * 0.78f

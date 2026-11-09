@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
@@ -111,11 +112,23 @@ fun HeroPosterPager(
     entries: List<TmdbMeta>,
     pagerState: PagerState,
     height: Dp,
+    fadeFromPx: Float = 0f,
+    fadeToPx: Float = 0f,
     zoom: () -> Float = { 0f }
 ) {
     if (entries.isEmpty()) return
+    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val density = LocalDensity.current
+    val blurEffect = remember(canBlur, density) {
+        if (canBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val radiusPx = with(density) { 68.dp.toPx() }
+            if (radiusPx > 0f) BlurEffect(radiusPx, radiusPx, TileMode.Clamp) else null
+        } else null
+    }
+
     // A 层海报铺满整屏高度（与详情页 A 层一致），绝不在 70% 高度处截断成黑底。
-    // 下半屏由上层 HeroBlurBackdrop 用 DstIn 渐变平滑接管成同图高斯模糊，色彩一直延续到「正在热映」与屏幕底部。
+    // 下半屏直接在每个 Pager Item 内部通过 DstIn 渐显同图高斯模糊，与清晰海报同页绑定滑动，
+    // 彻底杜绝外层手动位移造成的跨页撕裂与右下半角闪烁。
     Box(
         Modifier
             .fillMaxSize()
@@ -133,15 +146,62 @@ fun HeroPosterPager(
                 }
         ) { page ->
             val entry = entries[page % entries.size]
-            AsyncImage(
-                model = entry.heroImageUrl(),
-                contentDescription = entry.title,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                placeholder = ColorPainter(Color(0xFF1B2028)),
-                error = ColorPainter(Color(0xFF1B2028)),
-                modifier = Modifier.fillMaxSize()
-            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+            ) {
+                // 1. 底层：清晰海报（顶部对齐，不被截断）
+                AsyncImage(
+                    model = entry.heroImageUrl(),
+                    contentDescription = entry.title,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    placeholder = ColorPainter(Color(0xFF1B2028)),
+                    error = ColorPainter(Color(0xFF1B2028)),
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // 2. 顶层：同图高斯模糊延续层（从 50% 高度起通过 DstIn 渐隐接管清晰海报，延续到屏幕下方）
+                // 必须在每个 Pager Item 内部做，随本页严格同步平移，不产生邻页覆盖漫溢与 Alpha 突跳
+                if (fadeToPx > fadeFromPx) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                val h = size.height.coerceAtLeast(1f)
+                                val from = (fadeFromPx / h).coerceIn(0f, 1f)
+                                val to = (fadeToPx / h).coerceIn(from, 1f)
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        from to Color.Transparent,
+                                        to to Color.Black,
+                                        1f to Color.Black
+                                    ),
+                                    blendMode = BlendMode.DstIn
+                                )
+                            }
+                    ) {
+                        AsyncImage(
+                            model = entry.heroImageUrl(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = 1.0f
+                                    scaleY = 1.28f
+                                    alpha = if (canBlur) 1f else 0.78f
+                                    renderEffect = blurEffect
+                                }
+                        )
+                    }
+                }
+            }
         }
 
         // 顶部极淡渐变：仅保证白色状态栏时间在亮色海报上可读。
@@ -159,117 +219,22 @@ fun HeroPosterPager(
 }
 
 /**
- * A 层之二：**海报的模糊延续** —— 用户要的「标题和介绍下方不是纯黑，是海报的高斯模糊」。
- *
- * 两个关键点：
- * 1. 这一层画在**海报之上**，用竖向 alpha 遮罩显形。因为画的是**同一张图、同一个位置**，
- *    衔接处是「清晰 → 模糊」的连续过渡，而不是「图 → 另一张图 / 一块纯色」。
- * 2. **跟着 Pager 一起滑**：当前页 + 左右邻页三张叠着，各自按 `currentPageOffsetFraction`
- *    平移整屏宽。原来只画 `settledPage` 那一张，翻页时模糊图要等停稳才换，
- *    观感是「海报滑走了、背景没动」。
- *
- * 遮罩分两段：`fadeFrom → fadeTo` 把清晰图交给模糊图；`decayFrom → decayTo`
- * 再衰减到 [decayAlpha]，让「正在热映」那一带的模糊变淡（用户要求更通透）。
+ * 历史兼容：模糊接管层已直接内嵌至 [HeroPosterPager] 内部与清晰海报同页原子渲染。
+ * 外部不再需要单独调用此方法，保留空实现以兼容旧调用方。
  */
+@Deprecated("已整合至 HeroPosterPager 内部原子渲染")
 @Composable
 fun HeroBlurBackdrop(
     entries: List<TmdbMeta>,
     pagerState: PagerState,
     fadeFromPx: Float,
     fadeToPx: Float,
-    decayFromPx: Float,
-    decayToPx: Float,
+    decayFromPx: Float = 0f,
+    decayToPx: Float = 0f,
     modifier: Modifier = Modifier,
     decayAlpha: Float = 0.42f
 ) {
-    if (entries.isEmpty()) return
-    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val count = entries.size
-    val current = pagerState.currentPage
-    // 平移量用整屏宽 = Pager 页宽（与 HeroHeadline 同一口径，别用容器宽）。
-    val pageWidthPx = with(LocalDensity.current) {
-        LocalConfiguration.current.screenWidthDp.dp.toPx()
-    }
-    val pageRange = if (count > 1) (current - 1)..(current + 1) else current..current
-
-    Box(
-        modifier
-            // DstIn 遮罩必须画在独立图层里，否则会连下面的海报一起抠掉。
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val h = size.height.coerceAtLeast(1f)
-                val from = (fadeFromPx / h).coerceIn(0f, 1f)
-                val to = (fadeToPx / h).coerceIn(from, 1f)
-                // DstIn 模式下 Color.Black 代表 alpha = 1.0（100% 保留模糊层色彩），
-                // 不再衰减回透明（否则会透出底下的深黑底色导致下半屏变黑）。
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        from to Color.Transparent,
-                        to to Color.Black,
-                        1f to Color.Black
-                    ),
-                    blendMode = BlendMode.DstIn
-                )
-            }
-    ) {
-        // 用 key(entryIdx) 常驻当前页与左右相邻页：
-        // 1. 以条目索引作为 key，即使 pagerState 从 0 跳到 size*500 中段也绝不销毁/重建已加载好的首屏组件；
-        // 2. 滑过 50% 中点（currentPage 递增）时，每个条目留在各自 key 槽位里平滑改变位移，绝不互换闪烁；
-        // 3. 当相邻页完全处于屏外（abs(pageOffset) >= 0.999f）时将 alpha 置 0，让 GPU 在静止态跳过邻页的
-        //    68dp 高斯模糊渲染，仅保留位图在内存中预热。
-        for (page in pageRange) {
-            val entryIdx = Math.floorMod(page, count)
-            key(entryIdx) {
-                HeroBlurImage(
-                    entry = entries[entryIdx],
-                    canBlur = canBlur,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val pageOffset =
-                                (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction
-                            translationX = pageOffset * pageWidthPx
-                            alpha = if (abs(pageOffset) >= 0.999f) 0f else 1f
-                        }
-                )
-            }
-        }
-    }
-}
-
-/**
- * 模糊层里的一张图。
- *
- * API 31 以下没有 RenderEffect（`blur` 是 no-op），退化成压暗的清晰图 ——
- * 至少不会在首页下面露出一张和海报一模一样、还更亮的锐利重复图。
- */
-@Composable
-private fun HeroBlurImage(entry: TmdbMeta, canBlur: Boolean, modifier: Modifier = Modifier) {
-    val density = LocalDensity.current
-    val blurEffect = remember(canBlur, density) {
-        if (canBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val radiusPx = with(density) { 68.dp.toPx() }
-            if (radiusPx > 0f) BlurEffect(radiusPx, radiusPx, TileMode.Clamp) else null
-        } else null
-    }
-    AsyncImage(
-        model = entry.heroImageUrl(),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        alignment = Alignment.Center,
-        modifier = modifier
-            .graphicsLayer {
-                // 仅纵向适度放大 1.28 倍以避开电影海报最底部的黑色演职员字条；
-                // 横向保持 1.0f，避免横向溢出越过 pageWidthPx 边界在翻页时与邻页产生重叠闪烁。
-                // 使用 graphicsLayer.renderEffect = BlurEffect(...) 替代 Modifier.blur()，合并渲染层。
-                scaleX = 1.0f
-                scaleY = 1.28f
-                alpha = if (canBlur) 1f else 0.78f
-                renderEffect = blurEffect
-            }
-    )
+    // No-op
 }
 
 /**

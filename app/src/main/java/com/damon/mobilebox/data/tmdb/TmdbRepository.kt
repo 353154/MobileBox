@@ -1162,8 +1162,9 @@ object TmdbRepository {
     private suspend fun fetchDetail(tmdbId: Int, type: String): TmdbDetailResponse? {
         // 一次请求把详情 + 剧照 + 演职员一起拿回来：append_to_response 不额外计费，
         // 分成多次请求反而让熔断判断变复杂、详情页等待更长。
-        // 预告片已按用户要求整体去掉（TMDB 只给 YouTube 链接，国内是 SNI 阻断），
-        // 因此不再带 videos 与 include_video_language。
+        // 11-09：预告片改由独立的 `/3/{type}/{id}/videos` 异步拉取（见 videos()）。
+        // 主详情请求仍不带 videos / include_video_language —— 它会把 zh-CN 一起带过去，
+        // 而 videos 在中文语言过滤下实测返回空列表。
         val body = request(
             "/3/$type/$tmdbId",
             mapOf(
@@ -1498,6 +1499,54 @@ object TmdbRepository {
         // 空结果也缓存，避免每次进详情页都打两遍接口。
         relatedCache[key] = RelatedEntry(SystemClock.elapsedRealtime(), emptyList())
         return emptyList()
+    }
+
+    // ---------------- 详情页：预告片 ----------------
+
+    private class VideoEntry(val at: Long, val items: List<TmdbVideo>)
+    private val videoCache = java.util.concurrent.ConcurrentHashMap<String, VideoEntry>()
+
+    /**
+     * `/3/{type}/{id}/videos`。**必须不带 `language`**：实测 `language=zh-CN` 会返回
+     * `results=[]`（中文区没有挂视频条目），不带参数或 `en-US` 才有完整列表。
+     * 只留 YouTube 且 key 为 11 位的条目，官方 / Trailer 优先，最多 8 条；
+     * 6h 进程缓存（空结果也缓存），拿不到返回空列表、UI 整块隐藏。
+     */
+    suspend fun videos(mediaType: String, tmdbId: Int): List<TmdbVideo> {
+        if (tmdbId <= 0 || mediaType.isBlank()) return emptyList()
+        val key = "$mediaType:$tmdbId"
+        videoCache[key]?.let {
+            if (SystemClock.elapsedRealtime() - it.at < DETAIL_EXTRA_TTL_MS) return it.items
+        }
+        val results = request("/3/$mediaType/$tmdbId/videos", emptyMap())?.let { body ->
+            runCatching { gson.fromJson(body, TmdbVideoResponse::class.java) }
+                .getOrNull()?.results
+        }.orEmpty()
+        val rank = { t: String? -> when (t?.lowercase()) {
+            "trailer" -> 0
+            "teaser" -> 1
+            "clip" -> 2
+            "featurette" -> 3
+            else -> 4
+        } }
+        val items = results
+            .filter { it.site.orEmpty().equals("YouTube", ignoreCase = true) && it.key.orEmpty().length == 11 }
+            .sortedWith(
+                compareByDescending<TmdbVideoDto> { it.official == true }
+                    .thenBy { rank(it.type) }
+            )
+            .take(8)
+            .map {
+                TmdbVideo(
+                    key = it.key.orEmpty(),
+                    name = it.name.orEmpty().trim(),
+                    type = it.type.orEmpty(),
+                    site = it.site.orEmpty(),
+                    official = it.official == true
+                )
+            }
+        videoCache[key] = VideoEntry(SystemClock.elapsedRealtime(), items)
+        return items
     }
 
     private class EpisodeEntry(val at: Long, val items: Map<Int, TmdbEpisodeInfo>)
