@@ -1,7 +1,13 @@
 package com.damon.mobilebox.ui.category
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +57,8 @@ import coil.compose.AsyncImage
 import com.damon.mobilebox.data.tmdb.TmdbGenre
 import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tmdb.TmdbRepository
+import com.damon.mobilebox.ui.components.bouncyClickable
+import com.damon.mobilebox.ui.components.HapticHelper
 
 /**
  * 分类页（TMDB 版，2026-11-07 新建）。
@@ -118,7 +127,20 @@ fun TmdbCategoryScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onSearchClick) {
+                val searchInteraction = remember { MutableInteractionSource() }
+                val searchPressed by searchInteraction.collectIsPressedAsState()
+                val searchScale by animateFloatAsState(
+                    targetValue = if (searchPressed) 0.88f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                )
+                IconButton(
+                    onClick = onSearchClick,
+                    interactionSource = searchInteraction,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = searchScale
+                        scaleY = searchScale
+                    }
+                ) {
                     Icon(
                         imageVector = Icons.Filled.Search,
                         contentDescription = "搜索",
@@ -233,7 +255,10 @@ private fun CategoryPoster(entry: TmdbMeta, onClick: (TmdbMeta) -> Unit) {
         modifier = Modifier
             .width(112.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick(entry) }
+            .bouncyClickable(
+                scaleDown = 0.93f,
+                onClick = { onClick(entry) }
+            )
     ) {
         Box(
             modifier = Modifier
@@ -266,21 +291,36 @@ private fun CategoryPoster(entry: TmdbMeta, onClick: (TmdbMeta) -> Unit) {
 @Composable
 private fun MediaChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) scheme.primary else scheme.onSurface.copy(alpha = 0.06f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+    )
+
     Box(
         modifier = Modifier
             .height(32.dp)
             .clip(CircleShape)
-            .background(
-                if (selected) scheme.primary
-                else scheme.onSurface.copy(alpha = 0.06f)
-            )
-            .clickable(onClick = onClick)
+            .background(bgColor)
+            .bouncyClickable(scaleDown = 0.92f) {
+                HapticHelper.selection()
+                onClick()
+            }
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+            color = textColor,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )

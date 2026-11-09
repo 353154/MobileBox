@@ -3,11 +3,18 @@ package com.damon.mobilebox.ui.navigation
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,13 +87,51 @@ fun AppNavigation(themeManager: ThemeManager) {
             NavHost(
             navController = navController,
             startDestination = "home",
-            // 与 sharedBounds 的 boundsTransform 同为 280ms：NavHost 的 AnimatedVisibility
-            // transition 提供进度，海报才能从原卡片 bounds 展开到全屏、返回时逆向收缩。
-            // 若设为 EnterTransition.None，转场瞬间完成，共享元素动画会被吃掉。
-            enterTransition = { fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing)) },
-            exitTransition = { fadeOut(animationSpec = tween(280, easing = FastOutSlowInEasing)) },
-            popEnterTransition = { fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing)) },
-            popExitTransition = { fadeOut(animationSpec = tween(280, easing = FastOutSlowInEasing)) }
+            // Emil Kowalski & Apple 规范：物理视差推进 (0.28f 偏移) 与平滑阻尼弹簧回弹
+            enterTransition = {
+                slideInHorizontally(
+                    initialOffsetX = { (it * 0.28f).toInt() },
+                    animationSpec = spring(
+                        dampingRatio = 0.86f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(
+                    animationSpec = tween(280, easing = FastOutSlowInEasing)
+                )
+            },
+            exitTransition = {
+                slideOutHorizontally(
+                    targetOffsetX = { -(it * 0.12f).toInt() },
+                    animationSpec = spring(
+                        dampingRatio = 0.86f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeOut(
+                    animationSpec = tween(240, easing = FastOutSlowInEasing)
+                )
+            },
+            popEnterTransition = {
+                slideInHorizontally(
+                    initialOffsetX = { -(it * 0.12f).toInt() },
+                    animationSpec = spring(
+                        dampingRatio = 0.86f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(
+                    animationSpec = tween(280, easing = FastOutSlowInEasing)
+                )
+            },
+            popExitTransition = {
+                slideOutHorizontally(
+                    targetOffsetX = { (it * 0.28f).toInt() },
+                    animationSpec = spring(
+                        dampingRatio = 0.86f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeOut(
+                    animationSpec = tween(240, easing = FastOutSlowInEasing)
+                )
+            }
         ) {
             composable("home") {
                 AnimatedMainScreen(
@@ -337,8 +382,26 @@ fun AppNavigation(themeManager: ThemeManager) {
 
         AnimatedVisibility(
             visible = navToastMessage != null,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
+            enter = slideInVertically(
+                initialOffsetY = { it / 2 },
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(tween(160)) + scaleIn(
+                initialScale = 0.92f,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ),
+            exit = slideOutVertically(
+                targetOffsetY = { it / 3 },
+                animationSpec = tween(160, easing = FastOutLinearInEasing)
+            ) + fadeOut(tween(140)) + scaleOut(
+                targetScale = 0.95f,
+                animationSpec = tween(160)
+            ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 36.dp)

@@ -59,6 +59,8 @@ class MobileBoxApp : Application(), ImageLoaderFactory {
         // 追剧收藏 / 播放历史：全应用共享一份 StateFlow，必须在任何页面组合前起好，
         // 否则「我的」页与详情页会各自从空列表起手渲染一帧。
         WatchStore.init(this)
+        // 触觉微反馈偏好（默认关闭）：全应用统一响应
+        com.damon.mobilebox.ui.components.HapticHelper.init(this)
         // 画中画 / 后台播放开关：必须在任何页面组合、任何 onUserLeaveHint 之前起好
         PlaybackSettings.init(this)
         // WebDAV 同步配置：设置页与网络层都要读，同样在页面组合前起好

@@ -16,13 +16,16 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -45,6 +48,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.damon.mobilebox.ui.components.HapticHelper
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -55,7 +59,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -87,6 +97,7 @@ import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.ui.components.AmbientBackdrop
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.StandardDialog
+import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.toLoadableImageUrl
 import com.damon.mobilebox.ui.components.rememberRetryableImageRequest
 import com.damon.mobilebox.ui.components.detailHeroBandBottomFraction
@@ -515,6 +526,52 @@ fun MovieDetailScreen(
             (scrollState.value / heroHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
         }
     }
+    // 顶部海报下拉阻尼拉伸与弹性回弹 (Rubber-Band Elastic Stretch)
+    val pullOverScroll = remember { Animatable(0f) }
+    val detailRubberBandConnection = remember(playTarget) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // 当处于下拉拉伸状态且手势往上回推时，优先消耗上推距离收缩海报
+                if (playTarget == null && pullOverScroll.value > 0f && available.y < 0f && source == NestedScrollSource.UserInput) {
+                    val current = pullOverScroll.value
+                    val next = (current + available.y).coerceAtLeast(0f)
+                    val consumedY = next - current
+                    playbackScope.launch { pullOverScroll.snapTo(next) }
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                // 当列表已到顶 (scrollState.value == 0) 且手势继续下拉时，应用 Apple/Emil 物理阻尼拉伸
+                if (playTarget == null && scrollState.value == 0 && available.y > 0f && source == NestedScrollSource.UserInput) {
+                    val current = pullOverScroll.value
+                    val damping = 1f / (1f + current / 260f)
+                    val next = (current + available.y * damping * 0.52f).coerceIn(0f, 240f)
+                    playbackScope.launch { pullOverScroll.snapTo(next) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pullOverScroll.value > 0f) {
+                    pullOverScroll.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.78f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                }
+                return Velocity.Zero
+            }
+        }
+    }
     // 派生布尔阈值：仅在跨越 22% 高度时翻转一次，供下方静态区块切换终态字色，整个滚动过程最多触发 1 次更新
     val isVeilDominant by remember(heroHeightPx) {
         derivedStateOf {
@@ -652,6 +709,7 @@ fun MovieDetailScreen(
         if (mergedData.routes.isNotEmpty()) {
             WatchStore.cacheDetail(mergedData, movieId, finalData.id)
         }
+        HapticHelper.toggle()
         WatchStore.toggleFavorite(
             item = FavoriteItem(
                 videoId = finalData.id.ifBlank { movieId },
@@ -705,6 +763,7 @@ fun MovieDetailScreen(
 
     /** 进入原地播放：先归位视口，再收缩容器；已在播放则只换源 */
     fun startPlayback(ep: VideoEpisode, keepResume: Boolean = false) {
+        HapticHelper.tap()
         if (!keepResume) pendingResumeMs = 0L
         selectedEpisodeId = ep.episodeId
         // 任何手动播放动作（立即播放 / 选集 / 播放源 chip）都开启新一轮尝试。
@@ -922,9 +981,12 @@ fun MovieDetailScreen(
                             .clip(RoundedCornerShape(0.dp))
                             .graphicsLayer {
                                 val p = heroScaleProgressState.value
-                                val scale = 1f + p * 0.06f
-                                scaleX = scale
-                                scaleY = scale
+                                val scrollScale = 1f + p * 0.06f
+                                val overScrollStretch = 1f + (pullOverScroll.value / 240f) * 0.16f
+                                val finalScale = if (pullOverScroll.value > 0.01f) overScrollStretch else scrollScale
+                                scaleX = finalScale
+                                scaleY = finalScale
+                                transformOrigin = TransformOrigin(0.5f, 0f)
                             }
                     ) {
                         // 图片加载前的深色占位底（随共享元素一起参与转场）
@@ -1067,9 +1129,11 @@ fun MovieDetailScreen(
                         // 画中画 / 横屏全屏：整窗缩小时只留画面。
                         .graphicsLayer {
                             alpha = if (PipController.isInPip || (isLandscape && playTarget != null)) 0f else 1f
+                            translationY = pullOverScroll.value * 0.42f
                         }
                         // 视口下移到状态栏下沿：内容滚到顶时止步于此，不会钻进状态栏/挖孔
                         .padding(top = statusBarTop)
+                        .nestedScroll(detailRubberBandConnection)
                         .verticalScroll(scrollState)
                 ) {
                     // 法则 1 + 法则 2：
@@ -1634,7 +1698,7 @@ private fun HeroMetaRow(
             Text(
                 text = rating,
                 color = Color.White,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 modifier = Modifier.drawPhaseTextTint(primaryColorProvider)
             )
         }
@@ -1677,13 +1741,31 @@ private fun SectionTitle(text: String, trailing: (@Composable () -> Unit)? = nul
 private fun FavoriteToggle(contained: Boolean, isFavorite: Boolean, onClick: () -> Unit) {
     val icon = if (isFavorite) Icons.Default.Bookmark else Icons.Default.BookmarkBorder
     val label = if (isFavorite) "已追剧" else "追剧"
+    var bounceTrigger by remember { mutableStateOf(false) }
+    LaunchedEffect(isFavorite) {
+        if (isFavorite) {
+            bounceTrigger = true
+            delay(150)
+            bounceTrigger = false
+        }
+    }
+    val bounceScale by animateFloatAsState(
+        targetValue = if (bounceTrigger) 1.25f else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
+        label = "favBounce"
+    )
+
     if (contained) {
         Box(
             modifier = Modifier
+                .graphicsLayer {
+                    scaleX = bounceScale
+                    scaleY = bounceScale
+                }
                 .size(48.dp)
                 .clip(CircleShape)
                 .background(Color(0xFFE4E7EE))
-                .clickable(onClick = onClick),
+                .bouncyClickable(scaleDown = 0.88f) { onClick() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1694,11 +1776,21 @@ private fun FavoriteToggle(contained: Boolean, isFavorite: Boolean, onClick: () 
             )
         }
     } else {
-        IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = bounceScale
+                    scaleY = bounceScale
+                }
+                .size(36.dp)
+                .clip(CircleShape)
+                .bouncyClickable(scaleDown = 0.88f) { onClick() },
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = LocalBTextColors.current.primary,
+                tint = if (isFavorite) MaterialTheme.colorScheme.primary else LocalBTextColors.current.primary,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -1870,9 +1962,8 @@ private fun RelatedWorksRow(items: List<TmdbRelatedWork>, onOpen: (TmdbRelatedWo
                     .width(248.dp)
                     .height(96.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
+                    .bouncyClickable(
+                        scaleDown = 0.95f,
                         onClick = { onOpen(work) }
                     )
                     .padding(8.dp)
@@ -1907,6 +1998,7 @@ private fun RelatedWorksRow(items: List<TmdbRelatedWork>, onOpen: (TmdbRelatedWo
                             append(work.year)
                         }.trim(),
                         fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = secondary,
                         maxLines = 1
                     )
@@ -2210,18 +2302,36 @@ private fun FullDescriptionDialog(text: String, onDismiss: () -> Unit) {
 
 /**
  * 快速选集药丸按钮：当集数大于 4 集时在选集标题旁展示。
+ * 遵循 Emil Kowalski 微交互法则：按压反馈（scale: 0.94f）配合物理弹簧回弹。
  */
 @Composable
 private fun QuickEpisodeButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "quickEpBtnScale"
+    )
+
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)),
-        modifier = modifier.height(30.dp)
+        modifier = modifier
+            .height(30.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -2366,11 +2476,23 @@ private fun QuickEpisodeDialog(
             ) { ep ->
                 val selected = ep.episodeId == selectedId
                 val epText = formatEpisodeName(ep.name)
+                val itemInteraction = remember { MutableInteractionSource() }
+                val itemPressed by itemInteraction.collectIsPressedAsState()
+                val itemScale by animateFloatAsState(
+                    targetValue = if (itemPressed) 0.93f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "epItemScale"
+                )
+
                 Surface(
                     onClick = {
                         onSelect(ep)
                         onDismiss()
                     },
+                    interactionSource = itemInteraction,
                     shape = RoundedCornerShape(10.dp),
                     color = if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -2379,7 +2501,12 @@ private fun QuickEpisodeDialog(
                         color = if (selected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                     ),
-                    modifier = Modifier.height(44.dp)
+                    modifier = Modifier
+                        .height(44.dp)
+                        .graphicsLayer {
+                            scaleX = itemScale
+                            scaleY = itemScale
+                        }
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -2437,15 +2564,12 @@ private fun CastRow(
             key = { "${it.personId}_${it.name}" },
             contentType = { "cast_member" }
         ) { person ->
-            // 关掉 ripple：圆形头像上 M3 默认波纹会铺成一块方块，与直播卡片同一处理。
-            val interactionSource = remember { MutableInteractionSource() }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .width(68.dp)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
+                    .bouncyClickable(
+                        scaleDown = 0.88f,
                         onClick = { onPersonClick(person) }
                     )
             ) {

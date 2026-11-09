@@ -1,18 +1,25 @@
 package com.damon.mobilebox.ui.profile
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -33,8 +41,11 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import com.damon.mobilebox.ui.components.bouncyClickable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -318,131 +330,149 @@ fun WatchListScreen(
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val pageBackgroundColor = if (isLight) Color(0xFFF2F2F7) else MaterialTheme.colorScheme.background
 
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(pageBackgroundColor)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-        ) {
-            Row(
+        if (rows.isEmpty()) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .padding(top = statusBarTop + 60.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "返回",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = type.title,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                Icon(
+                    imageVector = Icons.Default.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.size(40.dp)
                 )
-                Spacer(modifier = Modifier.weight(1f))
-                // 统计文本属于次级客观信息，使用低调中性灰 (#8E8E93)，与右侧高危「清空」操作明确拉开视觉区分
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "共 ${rows.size} 条",
-                    fontSize = 12.sp,
-                    color = Color(0xFF8E8E93),
-                    fontWeight = FontWeight.Normal
+                    text = when (type) {
+                        WatchListType.HISTORY -> "还没有观看记录"
+                        WatchListType.FAVORITES -> "还没有追剧的影片"
+                        WatchListType.WATCHING -> "还没有在看的影片"
+                    },
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (rows.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    TextButton(
-                        onClick = { confirmClear = true },
-                        modifier = Modifier.height(36.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp)
-                    ) {
-                        Text(
-                            text = "清空",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.5.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            )
-
-            if (rows.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = when (type) {
-                            WatchListType.HISTORY -> "还没有观看记录"
-                            WatchListType.FAVORITES -> "还没有追剧的影片"
-                            WatchListType.WATCHING -> "还没有在看的影片"
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = statusBarTop + 62.dp,
+                    bottom = 32.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(items = rows, key = { it.key }) { row ->
+                    WatchListRowItem(
+                        row = row,
+                        resolving = resolvingKey == row.key,
+                        onRemove = {
+                            removeRow(type, row)
+                            val tip = when (type) {
+                                WatchListType.WATCHING -> "已删除该片全部观看记录"
+                                WatchListType.FAVORITES -> "已移出追剧清单"
+                                else -> "已删除"
+                            }
+                            toastMessage = tip
                         },
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(items = rows, key = { it.key }) { row ->
-                        WatchListRowItem(
-                            row = row,
-                            resolving = resolvingKey == row.key,
-                            onRemove = {
-                                removeRow(type, row)
-                                val tip = when (type) {
-                                    WatchListType.WATCHING -> "已删除该片全部观看记录"
-                                    WatchListType.FAVORITES -> "已移出追剧清单"
-                                    else -> "已删除"
-                                }
-                                toastMessage = tip
-                            },
-                            onClick = {
-                                if (row.resumeRecord?.isLive == true) {
-                                    // 直播没有影片详情 / 续播位置，别让它白跑一次 8s 全站搜索
-                                    toastMessage = "直播频道请到「电视直播」页观看"
-                                } else if (resolvingKey == null) {
-                                    resolvingKey = row.key
-                                    scope.launch {
-                                        val detail = runCatching {
-                                            withTimeoutOrNull(8000L) { resolveDetail(row) }
-                                        }.getOrNull()
-                                        resolvingKey = null
-                                        if (detail != null) {
-                                            onOpenDetail(detail, row.resumeRecord)
-                                        } else {
-                                            toastMessage = "未找到该影片的可用播放源"
-                                        }
+                        onClick = {
+                            if (row.resumeRecord?.isLive == true) {
+                                // 直播没有影片详情 / 续播位置，别让它白跑一次 8s 全站搜索
+                                toastMessage = "直播频道请到「电视直播」页观看"
+                            } else if (resolvingKey == null) {
+                                resolvingKey = row.key
+                                scope.launch {
+                                    val detail = runCatching {
+                                        withTimeoutOrNull(8000L) { resolveDetail(row) }
+                                    }.getOrNull()
+                                    resolvingKey = null
+                                    if (detail != null) {
+                                        onOpenDetail(detail, row.resumeRecord)
+                                    } else {
+                                        toastMessage = "未找到该影片的可用播放源"
                                     }
                                 }
                             }
+                        }
+                    )
+                }
+            }
+        }
+
+        // 顶部悬浮毛玻璃标题栏：全屏沉浸，列表在下方滑动透穿
+        Surface(
+            color = pageBackgroundColor.copy(alpha = 0.94f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = statusBarTop)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "返回",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = type.title,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    // 统计文本属于次级客观信息，使用低调中性灰 (#8E8E93)，与右侧高危「清空」操作明确拉开视觉区分
+                    Text(
+                        text = "共 ${rows.size} 条",
+                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = Color(0xFF8E8E93),
+                        fontWeight = FontWeight.Normal
+                    )
+                    if (rows.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        TextButton(
+                            onClick = { confirmClear = true },
+                            modifier = Modifier.height(36.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Text(
+                                text = "清空",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                )
             }
         }
 
@@ -473,10 +503,10 @@ private fun WatchListRowItem(
     val thumbUrl = row.backdropUrl.ifBlank { row.posterUrl }
 
     Card(
-        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .wrapContentHeight(),
+            .wrapContentHeight()
+            .bouncyClickable(scaleDown = 0.97f) { onClick() },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = cardContainerColor),
         // 卡片视觉减负：移除显性描边，依靠 #F2F2F7 浅灰底层背景与纯白无边框卡片拉开呼吸感
@@ -538,6 +568,7 @@ private fun WatchListRowItem(
                     text = row.detailLine,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

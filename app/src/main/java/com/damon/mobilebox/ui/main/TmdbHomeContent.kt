@@ -4,9 +4,12 @@ import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +24,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,7 +118,9 @@ import com.damon.mobilebox.ui.components.HomeBaseColor
 import com.damon.mobilebox.ui.components.HomeScrim
 import com.damon.mobilebox.ui.components.HomeTextColors
 import com.damon.mobilebox.ui.components.PosterImage
+import com.damon.mobilebox.ui.components.PosterPlaceholder
 import com.damon.mobilebox.ui.components.StandardPullToRefreshBox
+import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.homeTextColors
 import com.damon.mobilebox.ui.components.posterParallax3D
 import kotlinx.coroutines.CancellationException
@@ -210,6 +216,7 @@ private const val AUTO_PLAY_MS = 5_000L
 fun TmdbHomeContent(
     onEntryClick: (TmdbMeta) -> Unit,
     modifier: Modifier = Modifier,
+    isActive: Boolean = true,
     /**
      * 由外层持有：底部导航栏要读它算「该透明还是该变白」。
      * 放在这里而不是内部 remember，就是为了让导航栏和遮罩共用同一个进度。
@@ -305,24 +312,28 @@ fun TmdbHomeContent(
     // 下半页模块（本周趋势、热门人物、分类浏览等）滚入视口时遮罩已完全达到 surface 色，
     // 直接使用静态终态字色，避免首屏向下滑动时全页 8 个大模块跟着滚动进度反复重组。
     val settledTextColors = remember(lightSurface) { homeTextColors(1f, lightSurface) }
-    // 状态栏图标：压在暗海报上要浅色，整屏变白之后要深色。深色主题整屏只会更暗，恒浅色。
-    val darkStatusIcons by remember(lightSurface) {
-        derivedStateOf { !lightSurface || veilProgress.value > 0.5f }
+    // 状态栏图标：仅在首页处于激活可见态时接管；压在暗海报上要浅色（白色图标），整屏遮罩变白之后要深色。深色主题恒浅色。
+    val darkStatusIcons by remember(lightSurface, isActive) {
+        derivedStateOf {
+            if (!isActive) lightSurface
+            else (!lightSurface || veilProgress.value > 0.5f)
+        }
     }
 
     // ---- 状态栏图标 ----
     // AppTheme 里有一个祖先 SideEffect 也在写这个开关（按主题设置）。子节点的 SideEffect
-    // 晚于祖先执行，所以这里总能拿到最后一次写入权 —— 用 DisposableEffect 会被它覆盖，
-    // 就是 22:18 截图里「深色图标压在暗海报上看不见」的原因。
+    // 晚于祖先执行，所以这里总能拿到最后一次写入权。
     val view = LocalView.current
     val insetsController = (view.context as? Activity)?.window
         ?.let { WindowCompat.getInsetsController(it, view) }
     val appliedIcons = remember { intArrayOf(-1) }
     SideEffect {
-        val want = if (darkStatusIcons) 1 else 0
-        if (appliedIcons[0] != want) {
-            appliedIcons[0] = want
-            insetsController?.isAppearanceLightStatusBars = darkStatusIcons
+        if (isActive) {
+            val want = if (darkStatusIcons) 1 else 0
+            if (appliedIcons[0] != want) {
+                appliedIcons[0] = want
+                insetsController?.isAppearanceLightStatusBars = darkStatusIcons
+            }
         }
     }
     DisposableEffect(Unit) {
@@ -571,16 +582,14 @@ fun TmdbHomeContent(
                 else -> Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        // 视口从状态栏下沿开始：内容滚到顶时止步于此，不会钻进状态栏。
-                        .padding(top = statusBarTop)
                         .verticalScroll(scrollState)
                 ) {
                     if (heroEntries.isNotEmpty()) {
                         Box(
-                            // 高度扣掉状态栏，片名底部仍与海报底部对齐（首屏观感不变）
+                            // 沉浸式海报区域：贯通状态栏，滑动时内容平滑穿透状态栏无缝滚动
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height((heroHeight - statusBarTop).coerceAtLeast(0.dp)),
+                                .height(heroHeight),
                             contentAlignment = Alignment.BottomStart
                         ) {
                             HeroHeadline(
@@ -1059,7 +1068,7 @@ private fun HomeRowSection(
     }
 }
 
-/** 海报卡：2:3 竖版 + 居中标题 + 年份，带陀螺仪 3D 视差倾斜与动态流光。 */
+/** 海报卡：2:3 竖版 + 居中标题 + 年份，带陀螺仪 3D 视差倾斜与动态流光。遵循 Emil Kowalski 按压反馈。 */
 @Composable
 private fun PosterTile(
     entry: TmdbMeta,
@@ -1071,10 +1080,10 @@ private fun PosterTile(
         modifier = Modifier
             .width(width)
             // 外层 Column 不做 clip，避免 3D 视差倾斜时海报四角被外框裁平
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onClick(entry) },
+            .bouncyClickable(
+                scaleDown = 0.93f,
+                onClick = { onClick(entry) }
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -1174,10 +1183,10 @@ private fun WeeklyTrendRowSection(
                 Column(
                     modifier = Modifier
                         .width(204.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onEntryClick(entry) }
+                        .bouncyClickable(
+                            scaleDown = 0.94f,
+                            onClick = { onEntryClick(entry) }
+                        )
                 ) {
                     Box(
                         modifier = Modifier
@@ -1286,10 +1295,10 @@ private fun TopicCollectionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(158.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onHeaderClick() }
+                .bouncyClickable(
+                    scaleDown = 0.96f,
+                    onClick = onHeaderClick
+                )
         ) {
             PosterImage(
                 url = lead.backdropUrl.ifBlank { lead.posterUrl },
@@ -1358,10 +1367,10 @@ private fun TopicCollectionCard(
                 Column(
                     modifier = Modifier
                         .width(134.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onEntryClick(item) }
+                        .bouncyClickable(
+                            scaleDown = 0.94f,
+                            onClick = { onEntryClick(item) }
+                        )
                 ) {
                     Box(
                         modifier = Modifier
@@ -1448,10 +1457,10 @@ private fun PopularPeopleRowSection(
                 Column(
                     modifier = Modifier
                         .width(76.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onPersonClick(person.personId, person.name) },
+                        .bouncyClickable(
+                            scaleDown = 0.90f,
+                            onClick = { onPersonClick(person.personId, person.name) }
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
@@ -1677,10 +1686,10 @@ private fun TopRatedPosterWallCard(
             .clip(RoundedCornerShape(22.dp))
             .background(cardBg)
             .border(0.6.dp, cardBorder, RoundedCornerShape(22.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onClick() },
+            .bouncyClickable(
+                scaleDown = 0.96f,
+                onClick = onClick
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // 上半部：3 行动态流动的竖版迷你海报墙（第 1、3 行向左匀速流动，第 2 行向右错位反向流动）
@@ -1781,7 +1790,6 @@ private fun GenreBrowsePillCard(
     }
 
     val posters = fetchedPosters.ifEmpty { matchedFromPool }
-
     Row(
         modifier = Modifier
             .width(142.dp)
@@ -1789,10 +1797,10 @@ private fun GenreBrowsePillCard(
             .clip(RoundedCornerShape(18.dp))
             .background(cardBg)
             .border(0.6.dp, cardBorder, RoundedCornerShape(18.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onClick() }
+            .bouncyClickable(
+                scaleDown = 0.94f,
+                onClick = onClick
+            )
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1945,13 +1953,13 @@ private fun HomeSkeleton(heroHeight: Dp) {
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(6) {
-                        Box(
-                            Modifier
+                    items(6) { idx ->
+                        PosterPlaceholder(
+                            seed = "skeleton_home_$idx",
+                            modifier = Modifier
                                 .width(112.dp)
                                 .aspectRatio(2f / 3f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.07f))
                         )
                     }
                 }

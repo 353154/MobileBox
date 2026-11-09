@@ -1,8 +1,12 @@
 package com.damon.mobilebox.ui.player
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -17,13 +21,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import com.damon.mobilebox.ui.components.CupertinoSwitch
+import com.damon.mobilebox.ui.components.bouncyClickable
+import com.damon.mobilebox.ui.components.HapticHelper
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -283,7 +291,7 @@ fun PlayerMenuPanel(
                             fontSize = 11.sp
                         )
                     }
-                    Switch(checked = autoPlayNext, onCheckedChange = onAutoPlayNextChange)
+                    CupertinoSwitch(checked = autoPlayNext, onCheckedChange = onAutoPlayNextChange)
                 }
                 if (hasNextEpisode) {
                     Surface(
@@ -293,7 +301,10 @@ fun PlayerMenuPanel(
                             .fillMaxWidth()
                             .padding(horizontal = 18.dp)
                             .padding(bottom = 12.dp)
-                            .clickable { onNextEpisode() }
+                            .bouncyClickable(scaleDown = 0.95f) {
+                                HapticHelper.tap()
+                                onNextEpisode()
+                            }
                     ) {
                         Text(
                             text = "播放下一集",
@@ -355,7 +366,10 @@ private fun TrackOptionRow(label: String, selected: Boolean, onClick: () -> Unit
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .bouncyClickable(scaleDown = 0.97f) {
+                HapticHelper.selection()
+                onClick()
+            }
     ) {
         Text(
             text = label,
@@ -547,7 +561,10 @@ private fun EpisodeGrid(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .height(44.dp)
-                    .clickable { onSelect(ep) }
+                    .bouncyClickable(scaleDown = 0.92f) {
+                        HapticHelper.selection()
+                        onSelect(ep)
+                    }
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
@@ -587,7 +604,10 @@ private fun OptionList(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSelect(index) }
+                    .bouncyClickable(scaleDown = 0.96f) {
+                        HapticHelper.selection()
+                        onSelect(index)
+                    }
             ) {
                 Text(
                     text = labels[index],

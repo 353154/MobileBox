@@ -1,10 +1,17 @@
 package com.damon.mobilebox.ui.profile
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -18,9 +25,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.damon.mobilebox.data.watch.FavoriteItem
 import com.damon.mobilebox.data.watch.WatchRecord
 import com.damon.mobilebox.data.watch.WatchStore
+import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.components.NavGlyph
 import com.damon.mobilebox.ui.components.NavGlyphIcon
 import java.util.Calendar
@@ -197,9 +210,10 @@ fun ProfileScreen(
     val history by WatchStore.history.collectAsState()
     val effectiveStats = remember(stats, history) { stats ?: buildViewingStats(history) }
 
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 100.dp) // 顶部微距，底部留出悬浮导航栏安全区
+        contentPadding = PaddingValues(top = statusBarTop + 6.dp, bottom = 100.dp) // 沉浸式贯穿状态栏，底部留出悬浮导航栏安全区
     ) {
         // 顶部右上角设置齿轮入口（设置已从底部导航栏收入「我的」页面右上角）
         item {
@@ -209,9 +223,21 @@ fun ProfileScreen(
                     .padding(start = 20.dp, end = 14.dp, bottom = 4.dp),
                 contentAlignment = Alignment.CenterEnd
             ) {
+                val gearInteractionSource = remember { MutableInteractionSource() }
+                val gearPressed by gearInteractionSource.collectIsPressedAsState()
+                val gearScale by animateFloatAsState(
+                    targetValue = if (gearPressed) 0.88f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                )
                 IconButton(
                     onClick = onOpenSettings,
-                    modifier = Modifier.size(36.dp)
+                    interactionSource = gearInteractionSource,
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = gearScale
+                            scaleY = gearScale
+                        }
+                        .size(36.dp)
                 ) {
                     NavGlyphIcon(
                         type = NavGlyph.Settings,
@@ -250,6 +276,15 @@ fun ProfileScreen(
 fun StatsPagerSection(stats: ViewingStats) {
     val pagerState = rememberPagerState(pageCount = { 3 })
 
+    // 统计卡片翻页卡槽微震：在吸附落定（settledPage 变更）时派发细腻的物理吸附触感
+    var lastSettledPage by remember { mutableIntStateOf(pagerState.settledPage) }
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerState.settledPage != lastSettledPage) {
+            lastSettledPage = pagerState.settledPage
+            HapticHelper.selection()
+        }
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
         HorizontalPager(
             state = pagerState,
@@ -282,26 +317,36 @@ fun StatsPagerSection(stats: ViewingStats) {
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 页面指示器 (Dots)
+        // 页面指示器 (Dots) - Apple 风格物理弹簧胶囊拉伸
         Row(
             Modifier
                 .fillMaxWidth()
                 .wrapContentHeight(),
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             repeat(pagerState.pageCount) { iteration ->
                 val isSelected = pagerState.currentPage == iteration
-                val color = if (isSelected) 
-                    MaterialTheme.colorScheme.primary 
-                else 
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                val targetWidth = if (isSelected) 18.dp else 6.dp
+                val dotWidth by animateDpAsState(
+                    targetValue = targetWidth,
+                    animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow)
+                )
+                val dotColor by animateColorAsState(
+                    targetValue = if (isSelected) 
+                        MaterialTheme.colorScheme.primary 
+                    else 
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                )
                     
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 3.dp)
+                        .height(6.dp)
+                        .width(dotWidth)
                         .clip(CircleShape)
-                        .background(color)
-                        .size(if (isSelected) 7.dp else 5.dp)
+                        .background(dotColor)
                 )
             }
         }
@@ -338,6 +383,7 @@ fun AllWatchContent(stats: ViewingStats) {
                     lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Medium,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
@@ -350,6 +396,7 @@ fun AllWatchContent(stats: ViewingStats) {
             fontSize = 26.sp,
             lineHeight = 32.sp,
             fontWeight = FontWeight.Bold,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false,
@@ -411,6 +458,7 @@ private fun CategoryDurationRow(label: String, millis: Long, color: Color) {
             fontSize = 12.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false
@@ -448,6 +496,7 @@ fun ThisWeekContent(stats: ViewingStats) {
                     formatWatchDuration(stats.weekMillis),
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
@@ -459,6 +508,7 @@ fun ThisWeekContent(stats: ViewingStats) {
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Medium,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -505,6 +555,7 @@ fun TodayContent(stats: ViewingStats) {
                     formatWatchDuration(stats.todayMillis),
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
@@ -516,6 +567,7 @@ fun TodayContent(stats: ViewingStats) {
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Medium,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -632,10 +684,29 @@ fun StatBarChart(
  */
 @Composable
 private fun EmptyStateCta(label: String, onClick: (() -> Unit)? = null) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && onClick != null) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+    )
     Surface(
         shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick
+                    )
+                } else Modifier
+            )
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -702,15 +773,26 @@ private fun ProfileSectionCard(
     cta: String,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+    )
     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
         Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         Spacer(modifier = Modifier.height(8.dp))
         Card(
             onClick = onClick,
+            interactionSource = interactionSource,
             // 高度自适应：两行文字 + 系统字体放大时，固定 68dp 会把第二行裁掉
             modifier = Modifier
                 .fillMaxWidth()
-                .wrapContentHeight(),
+                .wrapContentHeight()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),

@@ -22,7 +22,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,6 +34,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -45,6 +49,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.damon.mobilebox.ui.components.HapticHelper
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -251,6 +256,11 @@ fun MobileVideoPlayer(
 
     // 长按临时倍速：与倍速面板选的常态速度互不覆盖，松手即恢复。
     var tempSpeedActive by remember { mutableStateOf(false) }
+
+    // 进度条平滑防抖拖拽与浮动预览状态
+    var isDraggingSlider by remember { mutableStateOf(false) }
+    var draggingSliderRatio by remember { mutableFloatStateOf(0f) }
+    var lastHapticStepSec by remember { mutableLongStateOf(0L) }
 
     // ---- P1 顶部状态行：时间 / 电量 / 真实分辨率 / 实时网速 ----
     var videoWidth by remember { mutableIntStateOf(0) }
@@ -1323,6 +1333,7 @@ fun MobileVideoPlayer(
                                 text = statusLine,
                                 color = Color.White.copy(alpha = 0.62f),
                                 fontSize = 10.sp,
+                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1508,6 +1519,42 @@ fun MobileVideoPlayer(
                     }
                 }
 
+                // 进度条拖拽时浮现的大号时间预览浮窗（带毫秒防抖与平滑回弹）
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isDraggingSlider,
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)) +
+                        androidx.compose.animation.scaleIn(initialScale = 0.85f),
+                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(100)) +
+                        androidx.compose.animation.scaleOut(targetScale = 0.85f),
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    val previewMs = (draggingSliderRatio * duration).toLong()
+                    Surface(
+                        color = Color(0xFF141923).copy(alpha = 0.88f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = formatTime(previewMs),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                            )
+                            Text(
+                                text = " / ${formatTime(duration)}",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 15.sp,
+                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                            )
+                        }
+                    }
+                }
+
                 // 3. 底部进度条与控制行
                 Column(
                     modifier = Modifier
@@ -1522,12 +1569,28 @@ fun MobileVideoPlayer(
                         )
                 ) {
                     if (!isLive) {
+                        val sliderRatio = if (isDraggingSlider) draggingSliderRatio
+                        else if (duration > 0) (currentPosition.toFloat() / duration).coerceIn(0f, 1f)
+                        else 0f
+
                         Slider(
-                            value = if (duration > 0) (currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                            value = sliderRatio,
                             onValueChange = { ratio ->
-                                val targetMs = (ratio * duration).toLong()
+                                isDraggingSlider = true
+                                draggingSliderRatio = ratio
+                                val previewMs = (ratio * duration).toLong()
+                                val stepSec = previewMs / 10000L // 每 10 秒刻度
+                                if (stepSec != lastHapticStepSec) {
+                                    lastHapticStepSec = stepSec
+                                    HapticHelper.selection()
+                                }
+                            },
+                            onValueChangeFinished = {
+                                val targetMs = (draggingSliderRatio * duration).toLong()
                                 exoPlayer.seekTo(targetMs)
                                 currentPosition = targetMs
+                                isDraggingSlider = false
+                                HapticHelper.tap()
                             },
                             colors = SliderDefaults.colors(
                                 thumbColor = MaterialTheme.colorScheme.primary,
@@ -1542,11 +1605,13 @@ fun MobileVideoPlayer(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val displayPosition = if (isDraggingSlider) (draggingSliderRatio * duration).toLong() else currentPosition
                             Text(
-                                text = "${formatTime(currentPosition)} / ${formatTime(duration)}",
-                                color = Color.White.copy(alpha = 0.9f),
+                                text = "${formatTime(displayPosition)} / ${formatTime(duration)}",
+                                color = if (isDraggingSlider) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f),
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                             )
 
                             Row(
@@ -1703,8 +1768,17 @@ fun MobileVideoPlayer(
         // 把菜单留在小窗上，所以整层再加一个即时 alpha 门控（用户 13:34 反馈）。
         AnimatedVisibility(
             visible = playerMenu != PlayerMenu.None && !isLocked && !PipController.isInPip,
-            enter = slideInHorizontally { it } + fadeIn(),
-            exit = slideOutHorizontally { it } + fadeOut(),
+            enter = slideInHorizontally(
+                initialOffsetX = { it },
+                animationSpec = spring(
+                    dampingRatio = 0.82f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(tween(180)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { it },
+                animationSpec = tween(180, easing = FastOutLinearInEasing)
+            ) + fadeOut(tween(150)),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(
@@ -2162,23 +2236,44 @@ fun MobileVideoPlayer(
 /**
  * 递归查找宿主 Activity
  */
-/** 控制条上的小号文字按钮：半透明底 + 单行文字，禁用态压暗且不可点。 */
+/** 控制条上的小号文字按钮：半透明底 + 单行文字，禁用态压暗且不可点。遵循 Emil Kowalski 按压反馈与等宽数字。 */
 @Composable
 private fun PlayerControlChip(
     label: String,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 0.92f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "controlChipScale"
+    )
+
     Surface(
         color = if (enabled) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f),
         shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.clickable(enabled = enabled) { onClick() }
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null
+            ) { onClick() }
     ) {
         Text(
             text = label,
             color = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
         )

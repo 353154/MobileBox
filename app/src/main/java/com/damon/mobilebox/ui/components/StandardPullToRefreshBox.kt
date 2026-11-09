@@ -64,6 +64,8 @@ fun StandardPullToRefreshBox(
     val scope = rememberCoroutineScope()
     var pullJob by remember { mutableStateOf<Job?>(null) }
     var locked by remember { mutableStateOf(false) }
+    // 超过临界刷新阈值时的触觉反馈触发锁
+    val hapticThresholdFired = remember { booleanArrayOf(false) }
     // 最近一次真实下拉的时间戳（uptimeMillis）。自愈逻辑靠它区分「正在拖」和「卡住了」。
     val lastPullAt = remember { longArrayOf(0L) }
 
@@ -121,6 +123,13 @@ fun StandardPullToRefreshBox(
                 // 越往下拉阻力越大，形成物理阻尼手感
                 val damping = 1f / (1f + current / (thresholdPx * 2f))
                 val next = (current + available.y * damping * 0.65f).coerceIn(0f, maxPullPx)
+                // 拉过阈值的一瞬间给用户微触觉吸附反馈（Emil 仿生物理咬合）
+                if (current < thresholdPx && next >= thresholdPx && !hapticThresholdFired[0]) {
+                    hapticThresholdFired[0] = true
+                    HapticHelper.refresh()
+                } else if (next < thresholdPx) {
+                    hapticThresholdFired[0] = false
+                }
                 pullJob?.cancel()
                 pullJob = scope.launch { offset.snapTo(next) }
                 return Offset(0f, available.y)
@@ -130,6 +139,7 @@ fun StandardPullToRefreshBox(
                 if (offset.value <= 0f) return Velocity.Zero
                 locked = true
                 pullJob?.cancel()
+                hapticThresholdFired[0] = false
                 if (!isRefreshing) {
                     if (offset.value >= thresholdPx) {
                         onRefresh() // 交给 LaunchedEffect(isRefreshing) 接管后续位移

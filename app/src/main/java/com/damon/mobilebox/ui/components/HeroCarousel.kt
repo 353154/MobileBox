@@ -1,7 +1,10 @@
 package com.damon.mobilebox.ui.components
 
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -400,7 +403,7 @@ private fun TitleText(title: String) {
     )
 }
 
-/** 圆点指示器：当前页拉长成 16dp 胶囊，其余 5dp 小圆。 */
+/** 圆点指示器：当前页物理弹簧延展成 18dp 胶囊，其余 5dp 小圆。遵循 Apple 弹簧阻尼。 */
 @Composable
 private fun HeroDots(pagerState: PagerState, pageCount: Int) {
     if (pageCount <= 1) return
@@ -411,13 +414,25 @@ private fun HeroDots(pagerState: PagerState, pageCount: Int) {
         val current = pagerState.currentPage % pageCount
         repeat(pageCount) { index ->
             val selected = index == current
-            val w by animateDpAsState(if (selected) 16.dp else 5.dp, tween(220), label = "dot")
+            val w by animateDpAsState(
+                targetValue = if (selected) 18.dp else 5.dp,
+                animationSpec = spring(
+                    dampingRatio = 0.76f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "heroDotWidth"
+            )
+            val dotColor by animateColorAsState(
+                targetValue = Color.White.copy(alpha = if (selected) 0.95f else 0.38f),
+                animationSpec = tween(180),
+                label = "heroDotColor"
+            )
             Box(
                 Modifier
                     .height(5.dp)
                     .width(w)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (selected) 0.95f else 0.38f))
+                    .background(dotColor)
             )
         }
     }

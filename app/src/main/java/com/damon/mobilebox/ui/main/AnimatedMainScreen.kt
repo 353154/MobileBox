@@ -1,20 +1,33 @@
 package com.damon.mobilebox.ui.main
 
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.SystemClock
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -22,6 +35,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import com.damon.mobilebox.ui.components.bouncyClickable
+import com.damon.mobilebox.ui.components.HapticHelper
+import com.damon.mobilebox.ui.components.HapticStrength
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -199,31 +217,19 @@ fun AnimatedMainScreen(
     }
 
     ModernBackgroundContainer {
-            when {
-                showSettingsScreen -> {
-                    BackHandler {
-                        showSettingsScreen = false
-                    }
-                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                        ModernSettingsScreen(
-                            themeManager = themeManager,
-                            selectedSite = selectedSite,
-                            onOpenSourceDialog = { showSourceDialog = true },
-                            onBack = { showSettingsScreen = false }
-                        )
-                    }
-                }
-                else -> {
-                    val mainConfig = LocalConfiguration.current
-                    val isMainLandscape = mainConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val mainConfig = LocalConfiguration.current
+        val isMainLandscape = mainConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-                    Scaffold(
-                        containerColor = Color.Transparent,
+        Scaffold(
+            containerColor = Color.Transparent,
                         bottomBar = {
                             if (!isMainLandscape) {
                                 AnimatedBottomNavigationBar(
                                     selectedIndex = pagerState.currentPage,
                                     onTabSelected = { index ->
+                                        if (index != pagerState.currentPage) {
+                                            HapticHelper.selection()
+                                        }
                                         coroutineScope.launch {
                                             // 直接定帧跳转，禁止水平滚动动画。
                                             // animateScrollToPage 会让 Pager 物理滚过中间所有页面：
@@ -260,6 +266,7 @@ fun AnimatedMainScreen(
                                 // 不再有顶部栏（数据源名、搜索按钮），也不再混入采集源海报网格。
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     TmdbHomeContent(
+                                        isActive = (pagerState.currentPage == 0 && !showSettingsScreen),
                                         onEntryClick = { meta -> onNavigateToTmdbDetail(meta) },
                                         scrollState = homeScrollState,
                                         bottomInset = bottomBarInset,
@@ -298,7 +305,7 @@ fun AnimatedMainScreen(
                                                 onShowToast = { toastMessage = it }
                                             )
                                         }
-                                        3 -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                                        3 -> Box(Modifier.fillMaxSize()) {
                                             ProfileScreen(
                                                 onOpenList = onNavigateToWatchList,
                                                 onOpenSettings = { showSettingsScreen = true }
@@ -309,14 +316,53 @@ fun AnimatedMainScreen(
                             }
                         }
                     }
-                }
-            }
 
-        // 浮层极简提示框 (ModernToastMessage，自动适配深浅色与安全避让)
-        androidx.compose.animation.AnimatedVisibility(
+        // 全屏设置页面（带顺滑的视差推进动效与状态栏沉浸）
+        AnimatedVisibility(
+            visible = showSettingsScreen,
+            enter = slideInHorizontally(
+                initialOffsetX = { (it * 0.32f).toInt() },
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+            ) + fadeIn(tween(260)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { (it * 0.32f).toInt() },
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+            ) + fadeOut(tween(220))
+        ) {
+            BackHandler { showSettingsScreen = false }
+            Box(Modifier.fillMaxSize()) {
+                ModernSettingsScreen(
+                    themeManager = themeManager,
+                    selectedSite = selectedSite,
+                    onOpenSourceDialog = { showSourceDialog = true },
+                    onBack = { showSettingsScreen = false }
+                )
+            }
+        }
+
+        // 浮层极简提示框 (ModernToastMessage，遵循 Emil Kowalski Sonner 仿生弹簧与微景深)
+        AnimatedVisibility(
             visible = toastMessage != null,
-            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it },
-            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it },
+            enter = slideInVertically(
+                initialOffsetY = { it / 2 },
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(tween(160)) + scaleIn(
+                initialScale = 0.92f,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ),
+            exit = slideOutVertically(
+                targetOffsetY = { it / 3 },
+                animationSpec = tween(160, easing = FastOutLinearInEasing)
+            ) + fadeOut(tween(140)) + scaleOut(
+                targetScale = 0.95f,
+                animationSpec = tween(160)
+            ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 76.dp)
@@ -790,14 +836,7 @@ private fun LiveChannelCard(
         modifier = Modifier
             .width(112.dp)
             .clip(RoundedCornerShape(12.dp))
-            // 必须关掉默认 ripple：它的 stateLayer 会铺满整张卡（连同频道名、节目名），
-            // 而选中边框只围住上方图片区，两者叠在一起就是「框和底板不对齐」的乱相
-            // （00:44 截图 CCTV-3）。选中反馈由边框 + 频道名变主题色表达，不需要水波纹。
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onClick
-            )
+            .bouncyClickable(scaleDown = 0.94f) { onClick() }
     ) {
         Box(
             modifier = Modifier
@@ -878,6 +917,8 @@ fun ModernSettingsScreen(
     val currentTheme = themeState.themePreference
     val selectedWarehouse by TvBoxRepository.selectedWarehouse.collectAsState()
     val savedSubscriptionUrl by TvBoxRepository.savedSubscriptionUrl.collectAsState()
+    val hapticPrefs by HapticHelper.prefsFlow.collectAsState()
+    var showHapticDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showColorDialog by remember { mutableStateOf(false) }
     var showTmdbLangDialog by remember { mutableStateOf(false) }
@@ -886,9 +927,28 @@ fun ModernSettingsScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showWebDavDialog by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    val view = LocalView.current
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val pageBackgroundColor = if (isLight) Color(0xFFF2F2F7) else MaterialTheme.colorScheme.background
+
+    DisposableEffect(isLight) {
+        val window = (view.context as? Activity)?.window
+        val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
+        val prev = insetsController?.isAppearanceLightStatusBars ?: true
+        insetsController?.isAppearanceLightStatusBars = isLight
+        onDispose {
+            insetsController?.isAppearanceLightStatusBars = prev
+        }
+    }
+
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(pageBackgroundColor)
+    ) {
         LazyColumn(
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusBarTop + 62.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
@@ -902,44 +962,21 @@ fun ModernSettingsScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenSourceDialog() }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SettingLeadingIcon(Icons.Default.Storage)
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "TVBox 订阅与站源配置",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = when {
-                                    selectedWarehouse != null && selectedSite != null ->
-                                        "多仓: ${selectedWarehouse!!.name} · 站点: ${selectedSite.name}"
-                                    selectedSite != null ->
-                                        "当前激活: ${selectedSite.name} · 点击配置订阅或切换"
-                                    savedSubscriptionUrl.isNotBlank() ->
-                                        "已配置订阅 · 点击切换站源"
-                                    else ->
-                                        "暂未添加 TVBox 订阅 · 点击配置"
-                                },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    SettingRowItem(
+                        icon = Icons.Default.Storage,
+                        title = "TVBox 订阅与站源配置",
+                        subtitle = when {
+                            selectedWarehouse != null && selectedSite != null ->
+                                "多仓: ${selectedWarehouse!!.name} · 站点: ${selectedSite.name}"
+                            selectedSite != null ->
+                                "当前激活: ${selectedSite.name} · 点击配置订阅或切换"
+                            savedSubscriptionUrl.isNotBlank() ->
+                                "已配置订阅 · 点击切换站源"
+                            else ->
+                                "暂未添加 TVBox 订阅 · 点击配置"
+                        },
+                        onClick = onOpenSourceDialog
+                    )
 
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.background,
@@ -948,39 +985,16 @@ fun ModernSettingsScreen(
 
                     val tmdbLang = playPrefs.tmdbLanguage
                     val resolvedLangLabel = remember(tmdbLang) { tmdbLang.resolve().label }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showTmdbLangDialog = true }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SettingLeadingIcon(Icons.Default.Language)
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "TMDB 数据来源语言",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (tmdbLang == TmdbRegionFilter.FOLLOW) {
-                                    "跟随系统语言 (当前: $resolvedLangLabel)"
-                                } else {
-                                    "当前: ${tmdbLang.settingsTitle}"
-                                },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    SettingRowItem(
+                        icon = Icons.Default.Language,
+                        title = "TMDB 数据来源语言",
+                        subtitle = if (tmdbLang == TmdbRegionFilter.FOLLOW) {
+                            "跟随系统语言 (当前: $resolvedLangLabel)"
+                        } else {
+                            "当前: ${tmdbLang.settingsTitle}"
+                        },
+                        onClick = { showTmdbLangDialog = true }
+                    )
 
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.background,
@@ -1080,81 +1094,44 @@ fun ModernSettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     // 1. 深浅色模式切换
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showThemeDialog = true }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SettingLeadingIcon(Icons.Default.DarkMode)
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "深浅色主题模式",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "当前: ${currentTheme.title}",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    SettingRowItem(
+                        icon = Icons.Default.DarkMode,
+                        title = "深浅色主题模式",
+                        subtitle = "当前: ${currentTheme.title}",
+                        onClick = { showThemeDialog = true }
+                    )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.background, modifier = Modifier.padding(vertical = 12.dp))
 
                     // 2. 主题色与色盘选择入口
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showColorDialog = true }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SettingLeadingIcon(Icons.Default.ColorLens)
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "应用主题色",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (themeState.colorMode == ThemeColorMode.CUSTOM) {
-                                    val hex = String.format("#%06X", 0xFFFFFF and themeState.customColorInt)
-                                    "自定义 ($hex)"
-                                } else {
-                                    themeState.colorMode.title
-                                },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                        }
-                        // 右侧展示当前主题色的微型圆球
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    SettingRowItem(
+                        icon = Icons.Default.ColorLens,
+                        title = "应用主题色",
+                        subtitle = if (themeState.colorMode == ThemeColorMode.CUSTOM) {
+                            val hex = String.format("#%06X", 0xFFFFFF and themeState.customColorInt)
+                            "自定义 ($hex)"
+                        } else {
+                            themeState.colorMode.title
+                        },
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        },
+                        onClick = { showColorDialog = true }
+                    )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.background, modifier = Modifier.padding(vertical = 12.dp))
 
@@ -1267,6 +1244,64 @@ fun ModernSettingsScreen(
             }
         }
 
+        // 交互与触觉微反馈设置（默认关闭，支持跟随系统与自定义强度档位）
+        item {
+            SettingSectionHeader("交互与触觉")
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    // 1. 触觉反馈总开关
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SettingLeadingIcon(Icons.Default.Vibration)
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "触觉震动反馈",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (hapticPrefs.enabled) "已开启 · 导航切换、收藏追剧与关键操作提供微震触感"
+                                else "已关闭 · 无震动触感（默认）",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(16.dp))
+                        CupertinoSwitch(
+                            checked = hapticPrefs.enabled,
+                            onCheckedChange = { isChecked ->
+                                HapticHelper.setEnabled(isChecked)
+                            }
+                        )
+                    }
+
+                    if (hapticPrefs.enabled) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        // 2. 震动强度与档位（跟随系统 / 轻微 / 中等 / 较强）
+                        SettingRowItem(
+                            icon = Icons.Default.Tune,
+                            title = "震动强度档位",
+                            subtitle = "${hapticPrefs.strength.title} · ${hapticPrefs.strength.subtitle}",
+                            onClick = { showHapticDialog = true }
+                        )
+                    }
+                }
+            }
+        }
+
         // 云端同步（WebDAV）
         item {
             SettingSectionHeader("云端同步")
@@ -1310,6 +1345,104 @@ fun ModernSettingsScreen(
                 }
             }
         }
+        }
+
+        // 顶部悬浮毛玻璃标题栏：全屏沉浸，设置列表在下方滑动透穿，状态栏区域受到良好保护
+        Surface(
+            color = pageBackgroundColor.copy(alpha = 0.94f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = statusBarTop)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "返回",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    } else {
+                        Spacer(modifier = Modifier.width(16.dp))
+                    }
+                    Text(
+                        text = "设置",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                )
+            }
+        }
+    }
+
+    // 触觉反馈强度选择对话框（支持即时试震体验）
+    if (showHapticDialog) {
+        StandardDialog(onDismissRequest = { showHapticDialog = false }) {
+            Text(
+                "触觉震动强度",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Column(modifier = Modifier.padding(top = 8.dp)) {
+                HapticStrength.entries.forEach { st ->
+                    val selected = (st == hapticPrefs.strength)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                HapticHelper.setStrength(st)
+                            }
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = st.title,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                fontSize = 15.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            Text(
+                                text = st.subtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+            Row(modifier = Modifier.align(Alignment.End)) {
+                TextButton(onClick = { showHapticDialog = false }) {
+                    Text("完成", color = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
     }
 
@@ -1492,12 +1625,27 @@ fun SettingRowItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.98f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1509,7 +1657,11 @@ fun SettingRowItem(
                 Text(text = subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
         }
-        Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        if (trailing != null) {
+            trailing()
+        } else {
+            Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        }
     }
 }
 
@@ -1544,7 +1696,8 @@ fun AboutAppDialog(onDismiss: () -> Unit) {
                         text = "v1.0.0",
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                     )
                 }
 
@@ -2088,18 +2241,36 @@ fun AnimatedBottomNavigationBar(
                     animationSpec = tween(240),
                     label = "navGlyphTint"
                 )
+                var iconBounceTrigger by remember { mutableStateOf(false) }
+                LaunchedEffect(isSelected) {
+                    if (isSelected) {
+                        iconBounceTrigger = true
+                        kotlinx.coroutines.delay(160)
+                        iconBounceTrigger = false
+                    }
+                }
+                val iconBounceScale by animateFloatAsState(
+                    targetValue = if (iconBounceTrigger) 1.22f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.42f,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "tabIconBounce"
+                )
+
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onTabSelected(index) },
+                        .bouncyClickable(scaleDown = 0.90f) { onTabSelected(index) },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // 固定 56 x 30 占位保证五个 Tab 图标光学等大；不绘制任何背景框
                     Box(
                         modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = iconBounceScale
+                                scaleY = iconBounceScale
+                            }
                             .width(56.dp)
                             .height(30.dp),
                         contentAlignment = Alignment.Center

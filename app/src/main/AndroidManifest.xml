@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- 后台播放时保持网络唤醒，锁屏后 HLS 分片才不会因 CPU 休眠断流 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 细腻触觉微震动反馈权限（普通权限，无需弹窗授权） -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- 硬件特性：移除了 TV leanback，声明手机电容触摸屏 -->
     <uses-feature

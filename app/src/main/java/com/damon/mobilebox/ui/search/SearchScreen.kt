@@ -3,11 +3,21 @@ package com.damon.mobilebox.ui.search
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import com.damon.mobilebox.ui.components.HapticHelper
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,6 +77,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -89,6 +101,7 @@ import com.damon.mobilebox.data.watch.PlaybackSettings
 import com.damon.mobilebox.ui.category.SourceCategoryScreen
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.StandardDialog
+import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.posterParallax3D
 import com.damon.mobilebox.ui.main.TmdbApiKeyConfigDialog
 import com.damon.mobilebox.ui.main.TmdbKeyGuideDialog
@@ -308,9 +321,19 @@ fun SearchScreen(
                         )
                     },
                     trailingIcon = {
-                        if (keyword.isNotEmpty()) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = keyword.isNotEmpty(),
+                            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150)) +
+                                androidx.compose.animation.scaleIn(
+                                    initialScale = 0.72f,
+                                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
+                                ),
+                            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) +
+                                androidx.compose.animation.scaleOut(targetScale = 0.72f)
+                        ) {
                             IconButton(
                                 onClick = {
+                                    HapticHelper.tap()
                                     keyword = ""
                                     searched = false
                                     sourceResults = emptyList()
@@ -358,23 +381,7 @@ fun SearchScreen(
             )
 
             when {
-                loading -> Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(36.dp))
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = if (serviceMode == SearchServiceMode.TMDB) {
-                            "正在从 TMDB 检索「$keyword」…"
-                        } else {
-                            "正在搜索全部配置数据源站点…"
-                        },
-                        fontSize = 13.sp,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
+                loading -> SearchSkeletonGrid(serviceMode = serviceMode, keyword = keyword)
 
                 searched && serviceMode == SearchServiceMode.TMDB -> {
                     val errorReason = tmdbUnavailableReason
@@ -722,23 +729,41 @@ private fun SearchModePill(
     onClick: () -> Unit
 ) {
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val containerColor = if (selected) {
+    val targetContainerColor = if (selected) {
         if (isLight) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
     } else {
         if (isLight) Color(0xFFF2F2F7) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
     }
-    val contentColor = if (selected) {
+    val targetContentColor = if (selected) {
         if (isLight) Color.White else Color.Black
     } else {
         Color(0xFF8E8E93)
     }
+    val containerColor by animateColorAsState(
+        targetValue = targetContainerColor,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+    )
+    val contentColor by animateColorAsState(
+        targetValue = targetContentColor,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+    )
 
     Box(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(50))
             .background(containerColor)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
@@ -749,6 +774,7 @@ private fun SearchModePill(
             text = label,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
             color = contentColor,
             maxLines = 1
         )
@@ -929,12 +955,12 @@ private fun TmdbSearchPosterTile(
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+
     Column(
         modifier = Modifier
             .width(112.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+            .bouncyClickable(
+                scaleDown = 0.93f,
                 onClick = onClick
             )
     ) {
@@ -1062,18 +1088,22 @@ private fun SearchPosterTile(
     val scheme = MaterialTheme.colorScheme
     val detail = hit.detail
     var resolvedPosterUrl by remember(detail.id, detail.posterUrl) { mutableStateOf(detail.posterUrl) }
+
     Column(
         modifier = Modifier
             .width(112.dp)
-            .clickable {
-                onClick(
-                    if (resolvedPosterUrl != detail.posterUrl && resolvedPosterUrl.isNotBlank()) {
-                        hit.copy(detail = detail.copy(posterUrl = resolvedPosterUrl))
-                    } else {
-                        hit
-                    }
-                )
-            }
+            .bouncyClickable(
+                scaleDown = 0.93f,
+                onClick = {
+                    onClick(
+                        if (resolvedPosterUrl != detail.posterUrl && resolvedPosterUrl.isNotBlank()) {
+                            hit.copy(detail = detail.copy(posterUrl = resolvedPosterUrl))
+                        } else {
+                            hit
+                        }
+                    )
+                }
+            )
     ) {
         Box(
             modifier = Modifier
@@ -1203,7 +1233,12 @@ private fun RecentSearches(
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            TextButton(onClick = onClear) {
+            TextButton(
+                onClick = {
+                    HapticHelper.impact()
+                    onClear()
+                }
+            ) {
                 Text("清空", fontSize = 12.sp)
             }
         }
@@ -1212,9 +1247,23 @@ private fun RecentSearches(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             words.forEach { word ->
+                val chipInteraction = remember { MutableInteractionSource() }
+                val chipPressed by chipInteraction.collectIsPressedAsState()
+                val chipScale by animateFloatAsState(
+                    targetValue = if (chipPressed) 0.94f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                )
                 InputChip(
                     selected = false,
-                    onClick = { onPick(word) },
+                    onClick = {
+                        HapticHelper.selection()
+                        onPick(word)
+                    },
+                    interactionSource = chipInteraction,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = chipScale
+                        scaleY = chipScale
+                    },
                     label = {
                         Text(
                             text = word,
@@ -1224,13 +1273,30 @@ private fun RecentSearches(
                         )
                     },
                     trailingIcon = {
+                        val closeInteraction = remember { MutableInteractionSource() }
+                        val closePressed by closeInteraction.collectIsPressedAsState()
+                        val closeScale by animateFloatAsState(
+                            targetValue = if (closePressed) 0.82f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                        )
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "删除「$word」",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
+                                .graphicsLayer {
+                                    scaleX = closeScale
+                                    scaleY = closeScale
+                                }
                                 .size(16.dp)
-                                .clickable { onRemove(word) }
+                                .clickable(
+                                    interactionSource = closeInteraction,
+                                    indication = null,
+                                    onClick = {
+                                        HapticHelper.tap()
+                                        onRemove(word)
+                                    }
+                                )
                         )
                     }
                 )
@@ -1259,5 +1325,127 @@ internal object SearchMemory {
         tmdbMovies = emptyList()
         tmdbTvShows = emptyList()
         tmdbUnavailableReason = null
+    }
+}
+
+/**
+ * 现代流媒体搜索骨架屏 (Shimmer Skeleton Grid)
+ * 提前勾勒出搜索区域的分区标题与海报卡片轮廓，配合 20° 倾斜微扫光动效，消除等待焦虑感
+ */
+@Composable
+private fun SearchSkeletonGrid(serviceMode: SearchServiceMode, keyword: String) {
+    val scheme = MaterialTheme.colorScheme
+    val transition = rememberInfiniteTransition(label = "search_shimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 1600f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_anim"
+    )
+
+    val baseAlpha = if (scheme.surface.luminance() > 0.5f) 0.08f else 0.12f
+    val highlightAlpha = if (scheme.surface.luminance() > 0.5f) 0.22f else 0.26f
+
+    val shimmerBrush = Brush.linearGradient(
+        colors = listOf(
+            scheme.onSurface.copy(alpha = baseAlpha),
+            scheme.onSurface.copy(alpha = highlightAlpha),
+            scheme.onSurface.copy(alpha = baseAlpha)
+        ),
+        start = Offset(translateAnim, translateAnim),
+        end = Offset(translateAnim + 360f, translateAnim + 360f)
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 12.dp)
+    ) {
+        // 顶部微状态指示行
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(scheme.primary)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (serviceMode == SearchServiceMode.TMDB) {
+                    "正在从 TMDB 检索「$keyword」…"
+                } else {
+                    "正在聚合搜索全部配置数据源…"
+                },
+                fontSize = 13.sp,
+                color = scheme.onSurfaceVariant
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
+            userScrollEnabled = false
+        ) {
+            items(2) { sectionIdx ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                ) {
+                    // 分区标题骨架条
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
+                            .width(if (sectionIdx == 0) 130.dp else 150.dp)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(shimmerBrush)
+                    )
+
+                    // 横向卡片骨架
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        userScrollEnabled = false
+                    ) {
+                        items(4) {
+                            Column(modifier = Modifier.width(112.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(2f / 3f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(shimmerBrush)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.85f)
+                                        .height(13.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(shimmerBrush)
+                                )
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.5f)
+                                        .height(11.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(shimmerBrush)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

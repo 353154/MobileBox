@@ -5,10 +5,15 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -138,12 +143,15 @@ fun StandardPosterCard(
     // 仅当评分为有效正数时才渲染角标 (0.0 / 空值视为无评分)
     val hasScore = remember(score) { (score.toFloatOrNull() ?: 0f) > 0f }
 
+    // Emil Kowalski 交互准则：可交互元素具备零延迟物理按压反馈（bouncyClickable），
+    // 采用 Spring 物理刚度，去 Android 原生涟漪，手指点按即刻产生有机下凹与回弹
     Column(
         modifier = modifier
             .fillMaxWidth()
-            // 这里不裁剪：Column 的 clip 会连带裁掉海报 3D 旋转后超出卡片宽度的近边，
-            // 让透视形变退化成中心缩放。圆角由海报 Box 自身的 clip 保证。
-            .clickable { onClick() }
+            .bouncyClickable(
+                scaleDown = 0.94f,
+                onClick = onClick
+            )
     ) {
         // 3D 陀螺仪视差：位于 sharedBounds 之后（内层），会随海报一起被提升进 Overlay。
         // 转场期间 weight=0，Overlay 重放的就是无 3D 纯海报，与详情页 A 层完全一致。

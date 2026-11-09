@@ -135,6 +135,15 @@ fun CategoryScreen(
         // ==========================================
         if (primaryCategories.size > 1) {
             val primaryChipState = rememberLazyListState()
+            LaunchedEffect(selectedPrimaryId) {
+                val idx = primaryCategories.indexOfFirst { it.typeId == selectedPrimaryId }
+                if (idx >= 0) {
+                    val layoutInfo = primaryChipState.layoutInfo
+                    val viewportWidth = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+                    val offset = if (viewportWidth > 0) -(viewportWidth / 3) else 0
+                    primaryChipState.animateScrollToItem(idx, offset)
+                }
+            }
             LazyRow(
                 state = primaryChipState,
                 modifier = Modifier
@@ -177,6 +186,15 @@ fun CategoryScreen(
         // ==========================================
         if (secondaryCategories.size > 1) {
             val secondaryChipState = rememberLazyListState()
+            LaunchedEffect(selectedSecondaryId) {
+                val idx = secondaryCategories.indexOfFirst { it.typeId == selectedSecondaryId }
+                if (idx >= 0) {
+                    val layoutInfo = secondaryChipState.layoutInfo
+                    val viewportWidth = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+                    val offset = if (viewportWidth > 0) -(viewportWidth / 3) else 0
+                    secondaryChipState.animateScrollToItem(idx, offset)
+                }
+            }
             LazyRow(
                 state = secondaryChipState,
                 modifier = Modifier
@@ -326,10 +344,10 @@ fun CategoryScreen(
 fun CategorySkeletonGrid() {
     val transition = rememberInfiniteTransition(label = "category_shimmer")
     val translateAnim by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1200f,
+        initialValue = -300f,
+        targetValue = 1500f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
+            animation = tween(1800, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmer_anim"
@@ -337,12 +355,12 @@ fun CategorySkeletonGrid() {
 
     val shimmerBrush = Brush.linearGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
         ),
-        start = Offset(translateAnim - 250f, translateAnim - 250f),
-        end = Offset(translateAnim + 250f, translateAnim + 250f)
+        start = Offset(translateAnim, translateAnim),
+        end = Offset(translateAnim + 400f, translateAnim + 400f)
     )
 
     LazyVerticalGrid(
