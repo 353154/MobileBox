@@ -14,6 +14,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,11 +46,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -78,6 +83,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -94,6 +101,7 @@ import androidx.compose.ui.unit.sp
 import com.damon.mobilebox.data.search.SearchHistoryStore
 import com.damon.mobilebox.data.tmdb.TmdbConfig
 import com.damon.mobilebox.data.tmdb.TmdbMeta
+import com.damon.mobilebox.data.tmdb.TmdbPerson
 import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.data.tvbox.SearchHit
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
@@ -105,6 +113,9 @@ import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.posterParallax3D
 import com.damon.mobilebox.ui.main.TmdbApiKeyConfigDialog
 import com.damon.mobilebox.ui.main.TmdbKeyGuideDialog
+import com.damon.mobilebox.ui.theme.MotionTokens
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -125,6 +136,7 @@ fun SearchScreen(
     onBack: () -> Unit = {},
     onMovieClick: (SearchHit) -> Unit,
     onTmdbClick: (TmdbMeta) -> Unit = {},
+    onPersonClick: (Int, String) -> Unit = { _, _ -> },
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     showBackButton: Boolean = true,
@@ -151,7 +163,19 @@ fun SearchScreen(
     // TMDB 搜索结果与不可用状态
     var tmdbMovies by remember { mutableStateOf(SearchMemory.tmdbMovies) }
     var tmdbTvShows by remember { mutableStateOf(SearchMemory.tmdbTvShows) }
+    var tmdbPeople by remember { mutableStateOf(SearchMemory.tmdbPeople) }
     var tmdbUnavailableReason by remember { mutableStateOf(SearchMemory.tmdbUnavailableReason) }
+
+    // Rex 风格筛选条件（仅作用于 TMDB 发现浏览与搜索结果过滤）
+    var filterType by rememberSaveable { mutableStateOf("all") }       // all / movie / tv
+    var filterGenreId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var filterYear by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // TMDB 未输入关键词时的默认发现态数据（人物 + 电影 + 电视剧）
+    var browsePeople by remember { mutableStateOf(SearchMemory.browsePeople) }
+    var browseMovies by remember { mutableStateOf(SearchMemory.browseMovies) }
+    var browseTvShows by remember { mutableStateOf(SearchMemory.browseTvShows) }
+    var browseLoading by remember { mutableStateOf(false) }
 
     val recent by SearchHistoryStore.history.collectAsState()
     val currentSites by TvBoxRepository.currentSites.collectAsState()
@@ -185,11 +209,16 @@ fun SearchScreen(
         }
     }
 
-    fun executeSearch(word: String = keyword, targetMode: SearchServiceMode = serviceMode) {
+    fun executeSearch(
+        word: String = keyword,
+        targetMode: SearchServiceMode = serviceMode,
+        hideKeyboard: Boolean = true,
+        recordHistory: Boolean = true
+    ) {
         val w = word.trim()
         if (w.isEmpty()) return
-        SearchHistoryStore.add(w)
-        keyboard?.hide()
+        if (recordHistory) SearchHistoryStore.add(w)
+        if (hideKeyboard) keyboard?.hide()
         scope.launch {
             loading = true
             searched = true
@@ -200,20 +229,28 @@ fun SearchScreen(
             when (targetMode) {
                 SearchServiceMode.TMDB -> {
                     tmdbUnavailableReason = null
-                    when (val outcome = TmdbRepository.searchCatalog(w)) {
+                    val (outcome, people) = coroutineScope {
+                        val catDeferred = async { TmdbRepository.searchCatalog(w) }
+                        val pplDeferred = async { TmdbRepository.searchPeople(w, limit = 12) }
+                        catDeferred.await() to pplDeferred.await()
+                    }
+                    when (outcome) {
                         is TmdbRepository.TmdbSearchCatalogResult.Success -> {
                             tmdbMovies = outcome.movies
                             tmdbTvShows = outcome.tvShows
+                            tmdbPeople = people
                             tmdbUnavailableReason = null
                         }
                         is TmdbRepository.TmdbSearchCatalogResult.Unavailable -> {
                             tmdbMovies = emptyList()
                             tmdbTvShows = emptyList()
+                            tmdbPeople = emptyList()
                             tmdbUnavailableReason = outcome.reason
                         }
                     }
                     SearchMemory.tmdbMovies = tmdbMovies
                     SearchMemory.tmdbTvShows = tmdbTvShows
+                    SearchMemory.tmdbPeople = tmdbPeople
                     SearchMemory.tmdbUnavailableReason = tmdbUnavailableReason
                 }
 
@@ -239,6 +276,70 @@ fun SearchScreen(
             }
             loading = false
         }
+    }
+
+    // TMDB 模式下，支持 Rex 式边输入边防抖实时搜索；清空关键词自动退回发现态
+    LaunchedEffect(keyword, serviceMode) {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) {
+            if (searched) {
+                searched = false
+                SearchMemory.searched = false
+                SearchMemory.keyword = ""
+                tmdbMovies = emptyList()
+                tmdbTvShows = emptyList()
+                tmdbPeople = emptyList()
+                tmdbUnavailableReason = null
+                sourceResults = emptyList()
+                sourceUnavailableReason = null
+                SearchMemory.clearResults()
+            }
+            return@LaunchedEffect
+        }
+        if (serviceMode == SearchServiceMode.TMDB && tmdbConfigured && trimmed != SearchMemory.keyword) {
+            delay(420)
+            if (keyword.trim() == trimmed) {
+                executeSearch(trimmed, SearchServiceMode.TMDB, hideKeyboard = false, recordHistory = false)
+            }
+        }
+    }
+
+    // TMDB 发现浏览态：未输入关键词时，按类型/分类/年份拉取人物 + 电影 + 电视剧
+    LaunchedEffect(serviceMode, tmdbConfigured, filterType, filterGenreId, filterYear) {
+        if (serviceMode != SearchServiceMode.TMDB || !tmdbConfigured) return@LaunchedEffect
+        browseLoading = browseMovies.isEmpty() && browseTvShows.isEmpty()
+        coroutineScope {
+            val pplDeferred = async {
+                if (filterType == "all" && filterGenreId == null && filterYear == null) {
+                    runCatching { TmdbRepository.popularPeople(pages = 1) }.getOrDefault(emptyList())
+                } else emptyList()
+            }
+            val movieDeferred = async {
+                if (filterType == "all" || filterType == "movie") {
+                    runCatching {
+                        TmdbRepository.discoverFiltered("movie", filterGenreId, filterYear, limit = 14)
+                    }.getOrDefault(emptyList())
+                } else emptyList()
+            }
+            val tvDeferred = async {
+                if (filterType == "all" || filterType == "tv") {
+                    runCatching {
+                        TmdbRepository.discoverFiltered("tv", filterGenreId, filterYear, limit = 14)
+                    }.getOrDefault(emptyList())
+                } else emptyList()
+            }
+
+            val ppl = pplDeferred.await()
+            if (ppl.isNotEmpty()) {
+                browsePeople = ppl
+                SearchMemory.browsePeople = ppl
+            }
+            browseMovies = movieDeferred.await()
+            browseTvShows = tvDeferred.await()
+            SearchMemory.browseMovies = browseMovies
+            SearchMemory.browseTvShows = browseTvShows
+        }
+        browseLoading = false
     }
 
     fun switchMode(newMode: SearchServiceMode) {
@@ -340,6 +441,7 @@ fun SearchScreen(
                                     sourceUnavailableReason = null
                                     tmdbMovies = emptyList()
                                     tmdbTvShows = emptyList()
+                                    tmdbPeople = emptyList()
                                     tmdbUnavailableReason = null
                                     SearchMemory.clearResults()
                                 }
@@ -380,6 +482,17 @@ fun SearchScreen(
                 onSelectMode = { switchMode(it) }
             )
 
+            if (serviceMode == SearchServiceMode.TMDB && tmdbConfigured) {
+                RexSearchFilterBar(
+                    selectedType = filterType,
+                    selectedGenreId = filterGenreId,
+                    selectedYear = filterYear,
+                    onSelectType = { filterType = it },
+                    onSelectGenreId = { filterGenreId = it },
+                    onSelectYear = { filterYear = it }
+                )
+            }
+
             when {
                 loading -> SearchSkeletonGrid(serviceMode = serviceMode, keyword = keyword)
 
@@ -409,16 +522,32 @@ fun SearchScreen(
                             }
                         )
 
-                        tmdbMovies.isNotEmpty() || tmdbTvShows.isNotEmpty() -> TmdbSearchResultRows(
-                            movies = tmdbMovies,
-                            tvShows = tmdbTvShows,
-                            onTmdbClick = onTmdbClick
-                        )
+                        else -> {
+                            val filteredPeople = if (filterType == "all" && filterGenreId == null && filterYear == null) {
+                                tmdbPeople
+                            } else emptyList()
+                            val filteredMovies = if (filterType == "all" || filterType == "movie") {
+                                filterTmdbResults(tmdbMovies, filterGenreId, filterYear)
+                            } else emptyList()
+                            val filteredTv = if (filterType == "all" || filterType == "tv") {
+                                filterTmdbResults(tmdbTvShows, filterGenreId, filterYear)
+                            } else emptyList()
 
-                        else -> EmptyHint(
-                            title = "TMDB 中没有找到「$keyword」",
-                            subtitle = "换个片名试试，或切换至「配置数据源」搜索"
-                        )
+                            if (filteredPeople.isNotEmpty() || filteredMovies.isNotEmpty() || filteredTv.isNotEmpty()) {
+                                TmdbSearchResultRows(
+                                    people = filteredPeople,
+                                    movies = filteredMovies,
+                                    tvShows = filteredTv,
+                                    onPersonClick = onPersonClick,
+                                    onTmdbClick = onTmdbClick
+                                )
+                            } else {
+                                EmptyHint(
+                                    title = "TMDB 中没有找到「$keyword」",
+                                    subtitle = "换个片名试试，或调整上方筛选条件"
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -599,46 +728,23 @@ fun SearchScreen(
                                 .fillMaxWidth()
                         )
                     } else {
-                        // TMDB 浏览态且已配置 Key 时：提示输入搜索词
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(horizontal = 32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Surface(
-                                    color = scheme.surfaceVariant.copy(alpha = 0.5f),
-                                    shape = RoundedCornerShape(20.dp)
-                                ) {
-                                    Box(Modifier.padding(20.dp)) {
-                                        Icon(
-                                            imageVector = Icons.Default.Search,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(40.dp),
-                                            tint = scheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(16.dp))
-                                Text(
-                                    text = "搜索 TMDB 影视库",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = scheme.onSurface
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = "输入片名、演员或导演，搜索全球电影与剧集元数据",
-                                    fontSize = 13.sp,
-                                    color = scheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
+                        // TMDB 浏览态（Rex 展示逻辑）：直接展示 人物 + 电影 + 电视剧（复用当前海报图与排版）
+                        if (browseLoading && browseMovies.isEmpty() && browseTvShows.isEmpty()) {
+                            SearchSkeletonGrid(serviceMode = SearchServiceMode.TMDB, keyword = "")
+                        } else if (browsePeople.isNotEmpty() || browseMovies.isNotEmpty() || browseTvShows.isNotEmpty()) {
+                            TmdbSearchResultRows(
+                                people = if (filterType == "all" && filterGenreId == null && filterYear == null) browsePeople else emptyList(),
+                                movies = if (filterType == "all" || filterType == "movie") browseMovies else emptyList(),
+                                tvShows = if (filterType == "all" || filterType == "tv") browseTvShows else emptyList(),
+                                onPersonClick = onPersonClick,
+                                onTmdbClick = onTmdbClick,
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            )
+                        } else {
+                            EmptyHint(
+                                title = "暂无符合筛选条件的影视",
+                                subtitle = "尝试切换类型、分类或年份筛选条件"
+                            )
                         }
                     }
                 }
@@ -750,7 +856,7 @@ private fun SearchModePill(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
+        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
     )
 
@@ -887,28 +993,265 @@ private fun ServiceUnavailableState(
     }
 }
 
+private val RexGenreOptions: List<Pair<Int?, String>> = listOf(
+    null to "不限",
+    28 to "动作",
+    35 to "喜剧",
+    10749 to "爱情",
+    878 to "科幻",
+    9648 to "悬疑",
+    16 to "动画",
+    18 to "剧情",
+    99 to "纪录",
+    80 to "犯罪",
+    14 to "奇幻",
+    53 to "惊悚"
+)
+
+private val RexYearOptions: List<Pair<String?, String>> = listOf(
+    null to "不限",
+    "2026" to "2026",
+    "2025" to "2025",
+    "2024" to "2024",
+    "2023" to "2023",
+    "2020s" to "2020年代",
+    "2010s" to "2010年代",
+    "earlier" to "更早"
+)
+
+private fun filterTmdbResults(
+    items: List<TmdbMeta>,
+    genreId: Int?,
+    year: String?
+): List<TmdbMeta> {
+    if (genreId == null && year == null) return items
+    val targetGenreName = genreId?.let { id -> RexGenreOptions.firstOrNull { it.first == id }?.second }
+    return items.filter { item ->
+        val genreMatch = targetGenreName == null || item.genres.any { it.contains(targetGenreName) }
+        val y = item.year.toIntOrNull()
+        val yearMatch = when (year) {
+            null -> true
+            "2020s" -> y != null && y in 2020..2029
+            "2010s" -> y != null && y in 2010..2019
+            "earlier" -> y != null && y < 2010
+            else -> item.year == year
+        }
+        genreMatch && yearMatch
+    }
+}
+
+@Composable
+private fun RexSearchFilterBar(
+    selectedType: String,
+    selectedGenreId: Int?,
+    selectedYear: String?,
+    onSelectType: (String) -> Unit,
+    onSelectGenreId: (Int?) -> Unit,
+    onSelectYear: (String?) -> Unit
+) {
+    val typeLabel = when (selectedType) {
+        "movie" -> "电影"
+        "tv" -> "剧集"
+        else -> "不限"
+    }
+    val genreLabel = RexGenreOptions.firstOrNull { it.first == selectedGenreId }?.second ?: "不限"
+    val yearLabel = RexYearOptions.firstOrNull { it.first == selectedYear }?.second ?: "不限"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RexFilterDropdownChip(
+            prefix = "类型",
+            valueLabel = typeLabel,
+            active = selectedType != "all",
+            options = listOf("all" to "不限", "movie" to "电影", "tv" to "剧集"),
+            onSelect = onSelectType
+        )
+        RexFilterDropdownChip(
+            prefix = "分类",
+            valueLabel = genreLabel,
+            active = selectedGenreId != null,
+            options = RexGenreOptions,
+            onSelect = onSelectGenreId
+        )
+        RexFilterDropdownChip(
+            prefix = "年份",
+            valueLabel = yearLabel,
+            active = selectedYear != null,
+            options = RexYearOptions,
+            onSelect = onSelectYear
+        )
+    }
+}
+
+@Composable
+private fun <T> RexFilterDropdownChip(
+    prefix: String,
+    valueLabel: String,
+    active: Boolean,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        Surface(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .bouncyClickable(scaleDown = MotionTokens.PressScale) { expanded = true },
+            shape = RoundedCornerShape(50),
+            color = if (active) scheme.primary.copy(alpha = 0.12f) else scheme.onSurface.copy(alpha = 0.06f),
+            border = BorderStroke(
+                width = 0.6.dp,
+                color = if (active) scheme.primary.copy(alpha = 0.5f) else scheme.outlineVariant.copy(alpha = 0.35f)
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "$prefix: $valueLabel",
+                    fontSize = 12.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (active) scheme.primary else scheme.onSurface
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = if (active) scheme.primary else scheme.onSurfaceVariant
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = { Text(label, fontSize = 14.sp) },
+                    onClick = {
+                        onSelect(value)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
 /**
- * TMDB 搜索结果按「电影 / 剧集」分行横向展示。
- * 分区标题加粗加重，卡片间距 12dp。
+ * TMDB 搜索/发现结果按「人物 / 电影 / 剧集」分行横向展示（海报图与排版复用现有风格）。
  */
 @Composable
 private fun TmdbSearchResultRows(
+    people: List<TmdbPerson> = emptyList(),
     movies: List<TmdbMeta>,
     tvShows: List<TmdbMeta>,
-    onTmdbClick: (TmdbMeta) -> Unit
+    onPersonClick: (Int, String) -> Unit = { _, _ -> },
+    onTmdbClick: (TmdbMeta) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
     val sections = remember(movies, tvShows) {
         buildList {
-            if (movies.isNotEmpty()) add("TMDB · 电影 (${movies.size})" to movies)
-            if (tvShows.isNotEmpty()) add("TMDB · 剧集 (${tvShows.size})" to tvShows)
+            if (movies.isNotEmpty()) add("电影 (${movies.size})" to movies)
+            if (tvShows.isNotEmpty()) add("电视剧 (${tvShows.size})" to tvShows)
         }
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp)
     ) {
+        if (people.isNotEmpty()) {
+            item(key = "tmdb_people_section") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp)
+                ) {
+                    Text(
+                        text = "人物",
+                        color = scheme.onBackground,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(
+                            count = people.size,
+                            key = { idx -> "person:${people[idx].personId}:${people[idx].name}" }
+                        ) { idx ->
+                            val person = people[idx]
+                            Column(
+                                modifier = Modifier
+                                    .width(72.dp)
+                                    .bouncyClickable(scaleDown = MotionTokens.PressScale) {
+                                        if (person.personId > 0) {
+                                            onPersonClick(person.personId, person.name)
+                                        }
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.onSurface.copy(alpha = 0.08f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (person.profileUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = person.profileUrl,
+                                            contentDescription = person.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text(
+                                            text = person.name.take(1),
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = scheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = person.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = scheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = person.role.ifBlank { "演员" },
+                                    fontSize = 10.5.sp,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         items(
             count = sections.size,
             key = { sections[it].first },
@@ -960,7 +1303,7 @@ private fun TmdbSearchPosterTile(
         modifier = Modifier
             .width(112.dp)
             .bouncyClickable(
-                scaleDown = 0.93f,
+                scaleDown = MotionTokens.PressScale,
                 onClick = onClick
             )
     ) {
@@ -1093,7 +1436,7 @@ private fun SearchPosterTile(
         modifier = Modifier
             .width(112.dp)
             .bouncyClickable(
-                scaleDown = 0.93f,
+                scaleDown = MotionTokens.PressScale,
                 onClick = {
                     onClick(
                         if (resolvedPosterUrl != detail.posterUrl && resolvedPosterUrl.isNotBlank()) {
@@ -1250,7 +1593,7 @@ private fun RecentSearches(
                 val chipInteraction = remember { MutableInteractionSource() }
                 val chipPressed by chipInteraction.collectIsPressedAsState()
                 val chipScale by animateFloatAsState(
-                    targetValue = if (chipPressed) 0.94f else 1f,
+                    targetValue = if (chipPressed) MotionTokens.PressScale else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
                 )
                 InputChip(
@@ -1276,7 +1619,7 @@ private fun RecentSearches(
                         val closeInteraction = remember { MutableInteractionSource() }
                         val closePressed by closeInteraction.collectIsPressedAsState()
                         val closeScale by animateFloatAsState(
-                            targetValue = if (closePressed) 0.82f else 1f,
+                            targetValue = if (closePressed) MotionTokens.PressScale else 1f,
                             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
                         )
                         Icon(
@@ -1316,7 +1659,12 @@ internal object SearchMemory {
 
     var tmdbMovies: List<TmdbMeta> = emptyList()
     var tmdbTvShows: List<TmdbMeta> = emptyList()
+    var tmdbPeople: List<TmdbPerson> = emptyList()
     var tmdbUnavailableReason: String? = null
+
+    var browsePeople: List<TmdbPerson> = emptyList()
+    var browseMovies: List<TmdbMeta> = emptyList()
+    var browseTvShows: List<TmdbMeta> = emptyList()
 
     fun clearResults() {
         sourceResults = emptyList()
@@ -1324,6 +1672,7 @@ internal object SearchMemory {
         sourceNotConfigured = false
         tmdbMovies = emptyList()
         tmdbTvShows = emptyList()
+        tmdbPeople = emptyList()
         tmdbUnavailableReason = null
     }
 }
@@ -1336,7 +1685,8 @@ internal object SearchMemory {
 private fun SearchSkeletonGrid(serviceMode: SearchServiceMode, keyword: String) {
     val scheme = MaterialTheme.colorScheme
     val transition = rememberInfiniteTransition(label = "search_shimmer")
-    val translateAnim by transition.animateFloat(
+    // 进度保留为 State<Float>，只在 draw 阶段读：扫光期间不重组整棵骨架树。
+    val translateAnim = transition.animateFloat(
         initialValue = -300f,
         targetValue = 1600f,
         animationSpec = infiniteRepeatable(
@@ -1349,15 +1699,21 @@ private fun SearchSkeletonGrid(serviceMode: SearchServiceMode, keyword: String) 
     val baseAlpha = if (scheme.surface.luminance() > 0.5f) 0.08f else 0.12f
     val highlightAlpha = if (scheme.surface.luminance() > 0.5f) 0.22f else 0.26f
 
-    val shimmerBrush = Brush.linearGradient(
-        colors = listOf(
-            scheme.onSurface.copy(alpha = baseAlpha),
-            scheme.onSurface.copy(alpha = highlightAlpha),
-            scheme.onSurface.copy(alpha = baseAlpha)
-        ),
-        start = Offset(translateAnim, translateAnim),
-        end = Offset(translateAnim + 360f, translateAnim + 360f)
-    )
+    val skeletonColor = scheme.onSurface
+    val shimmerModifier = Modifier.drawBehind {
+        val t = translateAnim.value
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    skeletonColor.copy(alpha = baseAlpha),
+                    skeletonColor.copy(alpha = highlightAlpha),
+                    skeletonColor.copy(alpha = baseAlpha)
+                ),
+                start = Offset(t, t),
+                end = Offset(t + 360f, t + 360f)
+            )
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -1407,7 +1763,7 @@ private fun SearchSkeletonGrid(serviceMode: SearchServiceMode, keyword: String) 
                             .width(if (sectionIdx == 0) 130.dp else 150.dp)
                             .height(18.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(shimmerBrush)
+                            .then(shimmerModifier)
                     )
 
                     // 横向卡片骨架
@@ -1423,7 +1779,7 @@ private fun SearchSkeletonGrid(serviceMode: SearchServiceMode, keyword: String) 
                                         .fillMaxWidth()
                                         .aspectRatio(2f / 3f)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(shimmerBrush)
+                                        .then(shimmerModifier)
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Box(
@@ -1431,7 +1787,7 @@ private fun SearchSkeletonGrid(serviceMode: SearchServiceMode, keyword: String) 
                                         .fillMaxWidth(0.85f)
                                         .height(13.dp)
                                         .clip(RoundedCornerShape(3.dp))
-                                        .background(shimmerBrush)
+                                        .then(shimmerModifier)
                                 )
                                 Spacer(modifier = Modifier.height(5.dp))
                                 Box(
@@ -1439,7 +1795,7 @@ private fun SearchSkeletonGrid(serviceMode: SearchServiceMode, keyword: String) 
                                         .fillMaxWidth(0.5f)
                                         .height(11.dp)
                                         .clip(RoundedCornerShape(3.dp))
-                                        .background(shimmerBrush)
+                                        .then(shimmerModifier)
                                 )
                             }
                         }

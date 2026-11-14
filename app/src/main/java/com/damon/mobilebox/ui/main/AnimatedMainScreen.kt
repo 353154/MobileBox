@@ -317,6 +317,7 @@ fun AnimatedMainScreen(
                                                 onTmdbClick = { meta ->
                                                     onNavigateToTmdbDetail(meta)
                                                 },
+                                                onPersonClick = onNavigateToPerson,
                                                 sharedTransitionScope = sharedTransitionScope,
                                                 animatedVisibilityScope = animatedVisibilityScope,
                                                 showBackButton = false,
