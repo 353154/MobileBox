@@ -123,6 +123,7 @@ import com.damon.mobilebox.ui.components.StandardPullToRefreshBox
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.homeTextColors
 import com.damon.mobilebox.ui.components.posterParallax3D
+import com.damon.mobilebox.ui.theme.MotionTokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -762,32 +763,6 @@ fun TmdbHomeContent(
             }
         }
 
-        // ---- 底部渐隐：仅在用户上滑（遮罩逐渐变白/变纯色）时跟着 p 显现，
-        //      首屏 p = 0 时完全透明，绝不用 HomeBaseColor 黑底盖住「正在热映」与海报延续色彩 ----
-        Box(
-            Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val p = (scrollState.value / (heroHeightPx * VEIL_FRACTION).coerceAtLeast(1f))
-                        .coerceIn(0f, 1f)
-                    if (p > 0.01f) {
-                        val tint = surface.copy(alpha = p)
-                        val h = size.height.coerceAtLeast(1f)
-                        val barTopPx = with(density) { bottomInset.toPx() }
-                        val solid = ((h - barTopPx) / h).coerceIn(0f, 1f)
-                        val from = ((h - barTopPx - 110.dp.toPx()) / h).coerceIn(0f, 1f)
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                from to Color.Transparent,
-                                solid to tint,
-                                1f to tint
-                            )
-                        )
-                    }
-                }
-        )
-
         // ---- 首页右上角语言切换入口：无背景、无描边的极低存在感半透明小图标，与状态栏图标视觉权重一致 ----
         val scheme = MaterialTheme.colorScheme
         val langButtonVisible by remember {
@@ -1081,7 +1056,7 @@ private fun PosterTile(
             .width(width)
             // 外层 Column 不做 clip，避免 3D 视差倾斜时海报四角被外框裁平
             .bouncyClickable(
-                scaleDown = 0.93f,
+                scaleDown = MotionTokens.PressScale,
                 onClick = { onClick(entry) }
             ),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1184,7 +1159,7 @@ private fun WeeklyTrendRowSection(
                     modifier = Modifier
                         .width(204.dp)
                         .bouncyClickable(
-                            scaleDown = 0.94f,
+                            scaleDown = MotionTokens.PressScale,
                             onClick = { onEntryClick(entry) }
                         )
                 ) {
@@ -1296,7 +1271,7 @@ private fun TopicCollectionCard(
                 .fillMaxWidth()
                 .height(158.dp)
                 .bouncyClickable(
-                    scaleDown = 0.96f,
+                    scaleDown = MotionTokens.PressScale,
                     onClick = onHeaderClick
                 )
         ) {
@@ -1368,7 +1343,7 @@ private fun TopicCollectionCard(
                     modifier = Modifier
                         .width(134.dp)
                         .bouncyClickable(
-                            scaleDown = 0.94f,
+                            scaleDown = MotionTokens.PressScale,
                             onClick = { onEntryClick(item) }
                         )
                 ) {
@@ -1458,7 +1433,7 @@ private fun PopularPeopleRowSection(
                     modifier = Modifier
                         .width(76.dp)
                         .bouncyClickable(
-                            scaleDown = 0.90f,
+                            scaleDown = MotionTokens.PressScale,
                             onClick = { onPersonClick(person.personId, person.name) }
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -1687,7 +1662,7 @@ private fun TopRatedPosterWallCard(
             .background(cardBg)
             .border(0.6.dp, cardBorder, RoundedCornerShape(22.dp))
             .bouncyClickable(
-                scaleDown = 0.96f,
+                scaleDown = MotionTokens.PressScale,
                 onClick = onClick
             ),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1798,7 +1773,7 @@ private fun GenreBrowsePillCard(
             .background(cardBg)
             .border(0.6.dp, cardBorder, RoundedCornerShape(18.dp))
             .bouncyClickable(
-                scaleDown = 0.94f,
+                scaleDown = MotionTokens.PressScale,
                 onClick = onClick
             )
             .padding(horizontal = 12.dp),

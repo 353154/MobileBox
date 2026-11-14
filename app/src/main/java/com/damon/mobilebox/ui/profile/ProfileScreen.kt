@@ -52,6 +52,7 @@ import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.components.NavGlyph
 import com.damon.mobilebox.ui.components.NavGlyphIcon
+import com.damon.mobilebox.ui.theme.MotionTokens
 import java.util.Calendar
 
 // ==========================================
@@ -215,41 +216,6 @@ fun ProfileScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = statusBarTop + 6.dp, bottom = 100.dp) // 沉浸式贯穿状态栏，底部留出悬浮导航栏安全区
     ) {
-        // 顶部右上角设置齿轮入口（设置已从底部导航栏收入「我的」页面右上角）
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 14.dp, bottom = 4.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                val gearInteractionSource = remember { MutableInteractionSource() }
-                val gearPressed by gearInteractionSource.collectIsPressedAsState()
-                val gearScale by animateFloatAsState(
-                    targetValue = if (gearPressed) 0.88f else 1f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-                )
-                IconButton(
-                    onClick = onOpenSettings,
-                    interactionSource = gearInteractionSource,
-                    modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = gearScale
-                            scaleY = gearScale
-                        }
-                        .size(36.dp)
-                ) {
-                    NavGlyphIcon(
-                        type = NavGlyph.Settings,
-                        filled = false,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        glyphSize = 21.dp,
-                        strokeWidth = 1.9.dp
-                    )
-                }
-            }
-        }
-
         // 核心：横向滑动的统计卡片区域 (三页结构：最近7天 / 本周观看 / 今天)
         item { StatsPagerSection(effectiveStats) }
 
@@ -687,7 +653,7 @@ private fun EmptyStateCta(label: String, onClick: (() -> Unit)? = null) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && onClick != null) 0.92f else 1f,
+        targetValue = if (isPressed && onClick != null) MotionTokens.PressScale else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
     )
     Surface(
@@ -776,7 +742,7 @@ private fun ProfileSectionCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.975f else 1f,
+        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
     )
     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {

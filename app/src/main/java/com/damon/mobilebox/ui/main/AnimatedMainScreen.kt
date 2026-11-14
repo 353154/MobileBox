@@ -26,6 +26,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -37,6 +38,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.components.HapticStrength
@@ -95,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.damon.mobilebox.data.watch.PlaybackSettings
 import com.damon.mobilebox.data.watch.WebDavConfig
+import com.damon.mobilebox.ui.theme.MotionTokens
 import com.damon.mobilebox.ui.theme.ThemeManager
 import com.damon.mobilebox.ui.theme.ThemePreference
 import com.damon.mobilebox.ui.theme.ThemeColorMode
@@ -130,6 +134,7 @@ import com.damon.mobilebox.ui.player.VideoDetailData
 import com.damon.mobilebox.ui.components.TvBoxSubscriptionDialog
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.tvbox.EpgPrograms
+import com.damon.mobilebox.data.tvbox.EpgNowNext
 import com.damon.mobilebox.data.tvbox.EpgSlot
 import com.damon.mobilebox.data.tvbox.LiveChannel
 import com.damon.mobilebox.data.tvbox.TvBoxSite
@@ -161,8 +166,8 @@ fun AnimatedMainScreen(
     onNavigateToSearch: () -> Unit = {},
     onNavigateToWatchList: (WatchListType) -> Unit = {}
 ) {
-    val safeInitialPage = initialPage.coerceIn(0, 3)
-    val pagerState = rememberPagerState(initialPage = safeInitialPage, pageCount = { 4 })
+    val safeInitialPage = initialPage.coerceIn(0, 4)
+    val pagerState = rememberPagerState(initialPage = safeInitialPage, pageCount = { 5 })
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -192,7 +197,6 @@ fun AnimatedMainScreen(
     var showSourceDialog by remember { mutableStateOf(false) }
     var showTmdbKeyDialog by remember { mutableStateOf(false) }
     var showTmdbKeyGuideDialog by remember { mutableStateOf(false) }
-    var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
     var searchFocusTrigger by remember { mutableIntStateOf(0) }
 
     // 首页（第 1 页）现在是纯 TMDB 内容：轮播 / 榜单的加载与下拉刷新全部由
@@ -252,10 +256,10 @@ fun AnimatedMainScreen(
                         HorizontalPager(
                             state = pagerState,
                             userScrollEnabled = false,
-                            // 保持底部 4 个主 Tab 常驻组合树：切到「我的 / 搜索 / 直播」再切回「主页」时，
+                            // 保持底部 5 个主 Tab 常驻组合树：切到「搜索 / 直播 / 我的 / 设置」再切回「主页」时，
                             // 首页滚动位置（homeScrollState 及各横滑行 LazyRow 状态）与已解码的海报位图 100% 保持，
                             // 绝不销毁重建或出现图片空白重刷。
-                            beyondViewportPageCount = 3,
+                            beyondViewportPageCount = 4,
                             // 不再统一 padding(bottom)：首页必须铺到导航栏底下才有沉浸感
                             // （导航栏透明时透出的就是海报下方的模糊延续）。
                             // 其它页在下面的 else 分支里自己让出这段高度，观感与之前一致。
@@ -266,13 +270,35 @@ fun AnimatedMainScreen(
                                 // 不再有顶部栏（数据源名、搜索按钮），也不再混入采集源海报网格。
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     TmdbHomeContent(
-                                        isActive = (pagerState.currentPage == 0 && !showSettingsScreen),
+                                        isActive = (pagerState.currentPage == 0),
                                         onEntryClick = { meta -> onNavigateToTmdbDetail(meta) },
                                         scrollState = homeScrollState,
                                         bottomInset = bottomBarInset,
                                         onOpenSection = onNavigateToTmdbSection,
                                         onPersonClick = onNavigateToPerson,
                                         onOpenTmdbKeyDialog = { showTmdbKeyDialog = true }
+                                    )
+                                }
+                            } else if (page == 2) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .let { if (!isMainLandscape) it.statusBarsPadding() else it }
+                                ) {
+                                    LiveScreenContent(
+                                        bottomInset = bottomBarInset,
+                                        onConfigureSubscription = { showSourceDialog = true },
+                                        onShowToast = { toastMessage = it }
+                                    )
+                                }
+                            } else if (page == 4) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    ModernSettingsScreen(
+                                        themeManager = themeManager,
+                                        selectedSite = selectedSite,
+                                        onOpenSourceDialog = { showSourceDialog = true },
+                                        bottomInset = bottomBarInset,
+                                        onBack = null
                                     )
                                 }
                             } else {
@@ -299,16 +325,9 @@ fun AnimatedMainScreen(
                                                 onShowToast = { toastMessage = it }
                                             )
                                         }
-                                        2 -> Box(Modifier.fillMaxSize().let { if (!isMainLandscape) it.statusBarsPadding() else it }) {
-                                            LiveScreenContent(
-                                                onConfigureSubscription = { showSourceDialog = true },
-                                                onShowToast = { toastMessage = it }
-                                            )
-                                        }
                                         3 -> Box(Modifier.fillMaxSize()) {
                                             ProfileScreen(
-                                                onOpenList = onNavigateToWatchList,
-                                                onOpenSettings = { showSettingsScreen = true }
+                                                onOpenList = onNavigateToWatchList
                                             )
                                         }
                                     }
@@ -316,29 +335,6 @@ fun AnimatedMainScreen(
                             }
                         }
                     }
-
-        // 全屏设置页面（带顺滑的视差推进动效与状态栏沉浸）
-        AnimatedVisibility(
-            visible = showSettingsScreen,
-            enter = slideInHorizontally(
-                initialOffsetX = { (it * 0.32f).toInt() },
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-            ) + fadeIn(tween(260)),
-            exit = slideOutHorizontally(
-                targetOffsetX = { (it * 0.32f).toInt() },
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-            ) + fadeOut(tween(220))
-        ) {
-            BackHandler { showSettingsScreen = false }
-            Box(Modifier.fillMaxSize()) {
-                ModernSettingsScreen(
-                    themeManager = themeManager,
-                    selectedSite = selectedSite,
-                    onOpenSourceDialog = { showSourceDialog = true },
-                    onBack = { showSettingsScreen = false }
-                )
-            }
-        }
 
         // 浮层极简提示框 (ModernToastMessage，遵循 Emil Kowalski Sonner 仿生弹簧与微景深)
         AnimatedVisibility(
@@ -405,6 +401,7 @@ fun AnimatedMainScreen(
 // -------------------------------------------------------------------------------------
 @Composable
 fun LiveScreenContent(
+    bottomInset: Dp = 0.dp,
     onConfigureSubscription: () -> Unit = {},
     onShowToast: (String) -> Unit = {}
 ) {
@@ -519,30 +516,11 @@ fun LiveScreenContent(
                 }
             }
         } else {
-            // 渐隐终点色：drawWithContent 的 lambda 不是 composable，主题色得先取出来。
             val pageBg = MaterialTheme.colorScheme.background
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(if (isLandscape) Color.Black else pageBg)
-                    // ---- 底部渐隐：与首页 / 分类页同一套「化开」----
-                    // 导航栏没有托底面板，图标直接浮在页面上；频道行滚到底部时如果不淡进底色，
-                    // 最后一行台标会在图标上方被切出一条硬边。横屏是满屏播放器，不叠这一层。
-                    // 画在内容之上而不是下层，所以必须走 drawWithContent。
-                    .drawWithContent {
-                        drawContent()
-                        if (!isLandscape) {
-                            val h = size.height.coerceAtLeast(1f)
-                            val from = ((h - LIVE_FADE_HEIGHT.toPx()) / h).coerceIn(0f, 1f)
-                            drawRect(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    from to Color.Transparent,
-                                    1f to pageBg
-                                )
-                            )
-                        }
-                    }
             ) {
                 // 1. 顶部播放框 (竖屏为 16:9 黑色圆角卡片；横屏为 100% 满屏影院直播，同一个 MobileVideoPlayer 节点不被销毁)
                 Box(
@@ -715,16 +693,16 @@ fun LiveScreenContent(
                     }
                 }
 
-                // 2. 频道分类：与分类页同一套版式 —— 一行一个分组，组内横向滑频道卡。
-                //    播放器那一段一行没动，分类与频道列表只是接在它下面。
+                // 2. 频道分类与单列台标 EPG 列表（方案二：顶部分组胶囊 + 横向台标信息卡）
                 if (!isLandscape) {
-                    LiveChannelRows(
+                    LiveChannelBrowser(
                         rows = liveRows,
                         selectedChannel = selectedChannel,
                         isPlayerActive = isPlayerActive,
                         epgPrograms = epgPrograms,
                         epgTemplate = epgTemplate,
                         nowTick = nowTick,
+                        bottomInset = bottomInset,
                         onChannelClick = { selectedChannel = it }
                     )
                 }
@@ -734,166 +712,274 @@ fun LiveScreenContent(
 }
 
 // -------------------------------------------------------------------------------------
-// 4.1 频道分组列表（直播页下半屏，版式与分类页同一套）
+// 4.1 频道分组胶囊 + 单列横向台标 EPG 列表（方案二）
 // -------------------------------------------------------------------------------------
 
-/**
- * 一行一个频道分组：行标题 = 分组名，行内横向滑动台标卡。
- *
- * **为什么不是「分类胶囊 + 一个纵向列表」**：找台的路径是「先定位分类（央视/卫视/地方），
- * 再在这一类里横扫」，横滑比逐行纵向扫更快；而且和首页 / 分类页的手感统一，
- * 三个页面用的是同一组边距（20dp）与间距（12dp）。
- *
- * 播放器那一段不在这个函数里，也没有被改动 —— 它仍然是 `LiveScreenContent` 顶部的
- * 16:9 圆角卡片，选台只切换它的预览源。
- */
+private fun formatEpgTimeRange(slot: EpgSlot): String {
+    val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+    return "${fmt.format(java.util.Date(slot.startMillis))}-${fmt.format(java.util.Date(slot.endMillis))}"
+}
+
 @Composable
-private fun LiveChannelRows(
+private fun LiveChannelBrowser(
     rows: List<Pair<String, List<LiveChannel>>>,
     selectedChannel: LiveChannel?,
     isPlayerActive: Boolean,
     epgPrograms: Map<String, List<EpgSlot>>,
     epgTemplate: String?,
     nowTick: Long,
+    bottomInset: Dp,
     onChannelClick: (LiveChannel) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        // 底部留白必须 ≥ 渐隐高度：否则最后一行永远停在渐变里，频道名和节目名
-        // 会淡到几乎看不见（00:44 截图「地方卫视」那行）。留够之后向上滚一屏
-        // 就能把任意一行完整推到渐隐之上。渐隐本身是首页 / 分类页同一套，不动。
-        contentPadding = PaddingValues(top = 2.dp, bottom = LIVE_FADE_HEIGHT + 16.dp)
-    ) {
-        items(count = rows.size) { rowIndex ->
-            val (groupName, channels) = rows[rowIndex]
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 20.dp)
+    val defaultGroupIdx = remember(rows, selectedChannel?.group, selectedChannel?.name) {
+        val matched = rows.indexOfFirst { (groupName, list) ->
+            selectedChannel != null && (groupName == selectedChannel.group || list.any {
+                it.name == selectedChannel.name && it.group == selectedChannel.group
+            })
+        }
+        if (matched >= 0) matched else 0
+    }
+    var selectedGroupIndex by rememberSaveable { mutableIntStateOf(defaultGroupIdx) }
+    val safeGroupIndex = selectedGroupIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+    val currentChannels = rows.getOrNull(safeGroupIndex)?.second.orEmpty()
+    val currentGroupName = rows.getOrNull(safeGroupIndex)?.first.orEmpty()
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 顶部分组胶囊栏
+        if (rows.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = groupName,
-                    color = scheme.onBackground,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(
-                        count = channels.size,
-                        // 同一分组里偶尔会有同名频道（不同清晰度 / 备用线路），
-                        // 只用名字做 key 会撞车，索引一起带上。
-                        key = { i -> "$groupName#$i#${channels[i].name}" }
-                    ) { i ->
-                        val channel = channels[i]
-                        // 只查询真正可见的频道，结果由 Repository 按「频道 + 日期」去重缓存
-                        LaunchedEffect(channel.name, epgTemplate) {
-                            TvBoxRepository.ensureChannelEpg(channel)
-                        }
-                        // 判定当前台必须用「分组 + 频道名」，不能用 url：
-                        // 直播源里不同频道共用同一条主线路很常见（CGTN 法语 / 西语 / 阿语三台
-                        // 的主线路完全一致，只有备用线路不同），按 url 比对会一次点亮三行。
-                        val isCurrent = selectedChannel?.let {
-                            it.name == channel.name && it.group == channel.group
-                        } == true
-                        val epg = remember(epgPrograms, channel, nowTick) {
-                            EpgPrograms.lookup(epgPrograms, channel, nowTick)
-                        }
-                        LiveChannelCard(
-                            channel = channel,
-                            isCurrent = isCurrent,
-                            isPlaying = isCurrent && isPlayerActive,
-                            // 卡片只有 112dp 宽，塞不下「正在播: X | 稍后: Y」整串，
-                            // 只取当前节目名；当前档还没解析出来时退回下一档。
-                            epgText = epg?.current?.title ?: epg?.next?.title,
-                            onClick = { onChannelClick(channel) }
+                items(count = rows.size, key = { idx -> "${rows[idx].first}#$idx" }) { idx ->
+                    val (groupName, groupChannels) = rows[idx]
+                    val isGroupSelected = idx == safeGroupIndex
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .bouncyClickable(scaleDown = MotionTokens.PressScale) {
+                                selectedGroupIndex = idx
+                            },
+                        shape = RoundedCornerShape(50),
+                        color = if (isGroupSelected) scheme.primary else scheme.onSurface.copy(alpha = 0.06f),
+                        border = if (isGroupSelected) null else BorderStroke(
+                            0.6.dp,
+                            scheme.outlineVariant.copy(alpha = 0.38f)
                         )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = groupName,
+                                fontSize = 13.sp,
+                                fontWeight = if (isGroupSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isGroupSelected) scheme.onPrimary else scheme.onSurface
+                            )
+                            Text(
+                                text = "${groupChannels.size}",
+                                fontSize = 11.sp,
+                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                                color = if (isGroupSelected) scheme.onPrimary.copy(alpha = 0.82f)
+                                else scheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        // 下方单列横向台标 + EPG 信息卡片
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 4.dp,
+                bottom = bottomInset + 16.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(
+                count = currentChannels.size,
+                key = { i -> "$currentGroupName#$i#${currentChannels[i].name}" }
+            ) { i ->
+                val channel = currentChannels[i]
+                LaunchedEffect(channel.name, epgTemplate) {
+                    TvBoxRepository.ensureChannelEpg(channel)
+                }
+                val isCurrent = selectedChannel?.let {
+                    it.name == channel.name && it.group == channel.group
+                } == true
+                val epg = remember(epgPrograms, channel, nowTick) {
+                    EpgPrograms.lookup(epgPrograms, channel, nowTick)
+                }
+                LiveChannelListCard(
+                    channel = channel,
+                    isCurrent = isCurrent,
+                    isPlaying = isCurrent && isPlayerActive,
+                    epg = epg,
+                    nowTick = nowTick,
+                    onClick = { onChannelClick(channel) }
+                )
             }
         }
     }
 }
 
-/** 单个频道卡：尺寸 / 比例 / 圆角 / 标题字号与分类页 `SourcePoster` 逐项对齐。 */
+/** 单列横向频道卡片：16:10 完整居中台标 + 频道名 + 正在播/进度/稍后 EPG。 */
 @Composable
-private fun LiveChannelCard(
+private fun LiveChannelListCard(
     channel: LiveChannel,
     isCurrent: Boolean,
     isPlaying: Boolean,
-    epgText: String?,
+    epg: EpgNowNext?,
+    nowTick: Long,
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val logoShape = RoundedCornerShape(12.dp)
-    Column(
+    val isLight = scheme.surface.luminance() > 0.5f
+    val cardShape = RoundedCornerShape(14.dp)
+    val logoBoxShape = RoundedCornerShape(10.dp)
+    val logoBg = if (isLight) Color(0xFFF6F7FA) else Color(0xFFEBEFF5)
+
+    Surface(
         modifier = Modifier
-            .width(112.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .bouncyClickable(scaleDown = 0.94f) { onClick() }
+            .fillMaxWidth()
+            .clip(cardShape)
+            .bouncyClickable(scaleDown = MotionTokens.PressScale) { onClick() },
+        shape = cardShape,
+        color = if (isCurrent) scheme.primary.copy(alpha = if (isLight) 0.08f else 0.16f)
+        else scheme.surface,
+        border = BorderStroke(
+            width = if (isCurrent) 1.4.dp else 0.6.dp,
+            color = if (isCurrent) scheme.primary
+            else scheme.outlineVariant.copy(alpha = 0.38f)
+        )
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(logoShape)
-                .background(scheme.onSurface.copy(alpha = 0.06f))
-                .border(
-                    width = if (isCurrent) 2.dp else 0.5.dp,
-                    color = if (isCurrent) scheme.primary
-                    else scheme.outlineVariant.copy(alpha = 0.35f),
-                    shape = logoShape
-                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 有台标用台标，没有 / 加载失败用占位图（占位垫底，不露灰板）
-            ChannelLogo(
-                url = channel.logo,
-                name = channel.name,
-                modifier = Modifier.fillMaxSize()
-            )
-            if (isPlaying) {
-                Surface(
-                    color = Color(0xFF1E88E5),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
+            // 左侧完整台标盒（16:10 横向容器 + Fit 居中，不裁切不截断）
+            Box(
+                modifier = Modifier
+                    .width(88.dp)
+                    .height(54.dp)
+                    .clip(logoBoxShape)
+                    .background(logoBg)
+                    .border(
+                        width = 0.5.dp,
+                        color = Color.Black.copy(alpha = 0.06f),
+                        shape = logoBoxShape
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ChannelLogo(
+                    url = channel.logo,
+                    name = channel.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // 右侧频道名与 EPG 节目单信息
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "播放中",
-                        color = Color.White,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        text = channel.name,
+                        fontSize = 15.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isCurrent) scheme.primary else scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isPlaying) {
+                        Surface(
+                            color = Color(0xFF1E88E5),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "播放中",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (epg?.current != null) {
+                        Text(
+                            text = formatEpgTimeRange(epg.current),
+                            fontSize = 11.sp,
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (epg?.current != null) {
+                    val cur = epg.current
+                    val duration = (cur.endMillis - cur.startMillis).coerceAtLeast(1L)
+                    val progress = ((nowTick - cur.startMillis).toFloat() / duration.toFloat())
+                        .coerceIn(0f, 1f)
+
+                    Text(
+                        text = "正在播 · ${cur.title}",
+                        fontSize = 12.5.sp,
+                        color = scheme.onSurface.copy(alpha = 0.86f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(scheme.onSurface.copy(alpha = 0.1f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(50))
+                                .background(if (isCurrent) scheme.primary else scheme.primary.copy(alpha = 0.68f))
+                        )
+                    }
+                }
+
+                if (epg?.next != null) {
+                    Text(
+                        text = "稍后 · ${epg.next.title}",
+                        fontSize = 11.5.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else if (epg?.current == null) {
+                    Text(
+                        text = "点击切换预览频道",
+                        fontSize = 12.sp,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        maxLines = 1
                     )
                 }
             }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = channel.name,
-            fontSize = 12.sp,
-            lineHeight = 15.sp,
-            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-            color = if (isCurrent) scheme.primary else scheme.onBackground.copy(alpha = 0.92f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (!epgText.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = epgText,
-                fontSize = 11.sp,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -906,6 +992,7 @@ fun ModernSettingsScreen(
     themeManager: ThemeManager,
     selectedSite: TvBoxSite?,
     onOpenSourceDialog: () -> Unit,
+    bottomInset: Dp = 0.dp,
     onBack: (() -> Unit)? = null
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -948,7 +1035,7 @@ fun ModernSettingsScreen(
             .background(pageBackgroundColor)
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusBarTop + 62.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusBarTop + 62.dp, bottom = bottomInset + 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
@@ -1631,7 +1718,7 @@ fun SettingRowItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1f,
+        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
     )
     Row(
@@ -2050,7 +2137,7 @@ fun TmdbKeyGuideDialog(onDismiss: () -> Unit) {
 // 6. 底部导航栏（悬浮玻璃板：圆角矩形浮在页面之上，不再铺满屏宽到底）
 // -------------------------------------------------------------------------------------
 /** 玻璃板高度（不含底部安全区）。 */
-private val NavBarHeight = 62.dp
+private val NavBarHeight = 54.dp
 
 /**
  * 直播页底部的渐隐高度。与首页、分类页取同一个 110dp —— 三个页面的列表
@@ -2079,228 +2166,222 @@ private const val CategoryVariant = 0
  */
 private const val NavBarGlassPanel = false
 /** 玻璃板与屏幕左右边的留白：留白 + 圆角才读得出「悬浮」。 */
-internal val NavBarSideMargin = 16.dp
+internal val NavBarSideMargin = 14.dp
 /** 玻璃板与底部安全区之间的留白。 */
-internal val NavBarBottomGap = 10.dp
-private val NavBarCorner = 28.dp
+internal val NavBarBottomGap = 4.dp
+private val NavBarCorner = 27.dp
 private val NavBarShape = RoundedCornerShape(NavBarCorner)
 
 @Composable
 fun AnimatedBottomNavigationBar(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
-    /** 首页滚动状态；非首页传 null，导航栏按主题底色渲染。 */
+    /** 首页滚动状态；保留参数签名兼容调用方。 */
     homeScrollState: ScrollState? = null,
-    /** 首页海报高度（px），用来换算「滚过多少就该从透明变成实底」。 */
+    /** 首页海报高度（px）；保留参数签名兼容调用方。 */
     heroHeightPx: Float = 0f
 ) {
-    val tabs = remember {
+    // 左侧胶囊承载 主页(0) / 直播(2) / 我的(3) / 设置(4)，右侧独立圆形按钮直达 搜索(1)
+    val capsuleTabs = remember {
         listOf(
-            "主页" to NavGlyph.Home,
-            "搜索" to NavGlyph.Search,
-            "直播" to NavGlyph.Live,
-            "我的" to NavGlyph.Profile
+            Triple(0, "主页", NavGlyph.Home),
+            Triple(2, "直播", NavGlyph.Live),
+            Triple(3, "我的", NavGlyph.Profile),
+            Triple(4, "设置", NavGlyph.Settings)
         )
-    }
-
-    // 刚进首页时海报铺到屏幕底部，此时玻璃板要用深色（白字），滚过遮罩半程后再换成
-    // 浅色玻璃（深字）。二值判断 + 颜色动画，不做逐帧插值：每滚一帧读 scrollState
-    // 会让整个导航栏每帧重组。
-    val immersive by remember(homeScrollState, selectedIndex, heroHeightPx) {
-        derivedStateOf {
-            homeScrollState != null &&
-                selectedIndex == 0 &&
-                heroHeightPx > 0f &&
-                homeScrollState.value < heroHeightPx * VEIL_FRACTION * 0.5f
-        }
     }
 
     val scheme = MaterialTheme.colorScheme
     val lightSurface = scheme.surface.luminance() > 0.5f
 
-    // 玻璃基色。**压得很低**：液态玻璃要能看见背后，0.7 以上就退化成一块实底塑料。
-    // 压在暗海报上还可以更低（0.22）：背后内容是「已渐隐到底色」的平面，不需要面板挡。
-    val panelTint by animateColorAsState(
-        targetValue = if (immersive) HomeBaseColor.copy(alpha = 0.22f)
-        else scheme.surface.copy(alpha = 0.38f),
-        animationSpec = tween(320),
-        label = "navGlassPanel"
-    )
-    // 折射/高光的强度：暗态压在海报上时收一点，浅底上给足，否则边界糊在背景里。
-    val rimAlpha by animateFloatAsState(
-        targetValue = if (immersive) 0.34f else if (lightSurface) 0.62f else 0.30f,
-        animationSpec = tween(320),
-        label = "navGlassRim"
-    )
+    // 统一通透液态玻璃材质：去掉原先首页滚动深浅切换与淡入淡出，保持通透磨砂质感
+    val glassBg = if (lightSurface) Color(0xB3F5F5F8) else Color(0x9E1C1F26)
+    val glassBorder = if (lightSurface) Color(0xCCFFFFFF) else Color(0x3DFFFFFF)
+    val activeTint = if (lightSurface) Color(0xFF141518) else Color.White
+    val idleTint = if (lightSurface) Color(0xFF3E424A) else Color.White.copy(alpha = 0.74f)
+    val knockout = if (lightSurface) Color(0xFFF5F5F8) else Color(0xFF1C1F26)
 
-    val primary = scheme.primary
-    val idleTint = scheme.onSurfaceVariant.copy(alpha = 0.92f)
-    // 实心图标的挖空色（电视机的播放三角）= 面板实际可见色。
-    val knockout by animateColorAsState(
-        targetValue = if (immersive) HomeBaseColor else scheme.surface,
-        animationSpec = tween(320),
-        label = "navKnockout"
-    )
-
-    // 悬浮定位：左右留边 + 底部让出系统手势条再留一点空隙，面板才「浮」起来。
-    // 这段内边距会算进 Scaffold 的 bottomBar 高度，因此各页 contentPadding 自动跟着变。
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val activeCapsuleSlot = capsuleTabs.indexOfFirst { it.first == selectedIndex }
+    val isSearchSelected = selectedIndex == 1
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
                 start = NavBarSideMargin,
                 end = NavBarSideMargin,
                 bottom = navBottomInset + NavBarBottomGap
-            )
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
+        // 左侧悬浮液态玻璃胶囊（主页 / 直播 / 我的 / 设置 + 弹簧滑块）
+        Surface(
             modifier = Modifier
-                .fillMaxWidth()
+                .weight(1f)
                 .height(NavBarHeight)
-                // **先裁成圆角矩形，再画所有像素**。顺序是关键：
-                // 上一版是 shadow → drawWithCache → clip，绘制发生在裁切之前，
-                // 整行宽度的绘制区域（含 18dp 阴影图层）会盖在页面之上 ——
-                // 分类页截图里「铺满屏宽的白色层」就是这块。裁切前置后，任何一笔
-                // 都不可能超出这块圆角矩形，问题在结构上被消掉，不靠调参。
-                .clip(NavBarShape)
-                .drawBehind {
-                    if (!NavBarGlassPanel) return@drawBehind
-                    val cornerPx = NavBarCorner.toPx()
-                    val hairPx = 1.dp.toPx()
-                    val refrPx = 9.dp.toPx()
-                    val w = size.width
-                    val h = size.height
-
-                    // 上淡下实：玻璃有厚度，光穿下来会衰减。三档之间的幅度压得很小，
-                    // 否则半透明面板会在中间那道停靠点上透出一条横向色阶。
-                    val fill = Brush.verticalGradient(
-                        0f to panelTint.copy(alpha = panelTint.alpha * 0.62f),
-                        0.46f to panelTint.copy(alpha = panelTint.alpha * 0.92f),
-                        1f to panelTint.copy(
-                            alpha = (panelTint.alpha * 1.12f).coerceAtMost(1f)
+                .clip(NavBarShape),
+            shape = NavBarShape,
+            color = glassBg,
+            border = BorderStroke(0.9.dp, glassBorder)
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (lightSurface) 0.24f else 0.08f),
+                                Color.Transparent
+                            )
                         )
                     )
-                    // 边缘光：左上最亮、右下最弱 —— 光源固定在上方，与 iOS 液态玻璃一致。
-                    val rim = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = rimAlpha),
-                            Color.White.copy(alpha = rimAlpha * 0.22f),
-                            Color.White.copy(alpha = rimAlpha * 0.04f),
-                            Color.White.copy(alpha = rimAlpha * 0.42f)
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(w, h)
-                    )
-                    // 折射带：贴着上沿的一条白光，向下快速消失，模拟「光从玻璃上边缘折进来」。
-                    // 纯白等宽描边是一圈发光的塑料边，竖直渐变才像折射。
-                    val refraction = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = rimAlpha * 0.30f),
-                        0.22f to Color.White.copy(alpha = rimAlpha * 0.10f),
-                        0.55f to Color.White.copy(alpha = 0f),
-                        1f to Color.White.copy(alpha = 0f)
-                    )
-
-                    drawRect(fill)
-                    // 内折射带：内缩 2dp 起画，宽度 9dp，只在上半部有亮度。
-                    val inset = refrPx * 0.22f
-                    drawRoundRect(
-                        brush = refraction,
-                        topLeft = Offset(inset, inset),
-                        size = Size(w - inset * 2f, h - inset * 2f),
-                        cornerRadius = CornerRadius(cornerPx - inset, cornerPx - inset),
-                        style = Stroke(width = refrPx)
-                    )
-                    // 外缘 1dp 高光：把玻璃从背景里切出来。液态玻璃靠这条边立住，
-                    // 不靠投影 —— 投影在浅色页面上只会糊成一团灰。
-                    drawRoundRect(
-                        brush = rim,
-                        topLeft = Offset(hairPx / 2f, hairPx / 2f),
-                        size = Size(w - hairPx, h - hairPx),
-                        cornerRadius = CornerRadius(cornerPx - hairPx / 2f, cornerPx - hairPx / 2f),
-                        style = Stroke(width = hairPx)
-                    )
-                }
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val isSelected = selectedIndex == index
-
-                // 图标与文字颜色：沉浸态整体走白（压在海报上），否则用主题色，
-                // 都在 240ms 内平滑过渡。
-                val targetTint = when {
-                    immersive && isSelected -> Color.White
-                    immersive -> Color.White.copy(alpha = 0.72f)
-                    isSelected -> primary
-                    else -> idleTint
-                }
-                val glyphTint by animateColorAsState(
-                    targetValue = targetTint,
-                    animationSpec = tween(240),
-                    label = "navGlyphTint"
-                )
-                var iconBounceTrigger by remember { mutableStateOf(false) }
-                LaunchedEffect(isSelected) {
-                    if (isSelected) {
-                        iconBounceTrigger = true
-                        kotlinx.coroutines.delay(160)
-                        iconBounceTrigger = false
-                    }
-                }
-                val iconBounceScale by animateFloatAsState(
-                    targetValue = if (iconBounceTrigger) 1.22f else 1f,
+                    .padding(3.dp)
+            ) {
+                val slotWidth = maxWidth / capsuleTabs.size
+                val targetSlot = if (activeCapsuleSlot >= 0) activeCapsuleSlot else 0
+                val indicatorOffset by animateDpAsState(
+                    targetValue = slotWidth * targetSlot,
                     animationSpec = spring(
-                        dampingRatio = 0.42f,
-                        stiffness = Spring.StiffnessMedium
+                        dampingRatio = 0.84f,
+                        stiffness = Spring.StiffnessMediumLow
                     ),
-                    label = "tabIconBounce"
+                    label = "rexTabSlider"
                 )
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .bouncyClickable(scaleDown = 0.90f) { onTabSelected(index) },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // 固定 56 x 30 占位保证五个 Tab 图标光学等大；不绘制任何背景框
+                // 胶囊高亮滑块（选中胶囊内 Tab 时显示，不再做淡入淡出）
+                if (activeCapsuleSlot >= 0) {
                     Box(
                         modifier = Modifier
-                            .graphicsLayer {
-                                scaleX = iconBounceScale
-                                scaleY = iconBounceScale
+                            .offset(x = indicatorOffset)
+                            .width(slotWidth)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(
+                                if (lightSurface) Color.Black.copy(alpha = 0.075f)
+                                else Color.White.copy(alpha = 0.16f)
+                            )
+                            .border(
+                                0.5.dp,
+                                Color.White.copy(alpha = if (lightSurface) 0.55f else 0.26f),
+                                RoundedCornerShape(24.dp)
+                            )
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    capsuleTabs.forEach { (pageIndex, label, glyph) ->
+                        val isSelected = selectedIndex == pageIndex
+                        val glyphTint = if (isSelected) activeTint else idleTint
+
+                        var iconBounceTrigger by remember { mutableStateOf(false) }
+                        LaunchedEffect(isSelected) {
+                            if (isSelected) {
+                                iconBounceTrigger = true
+                                kotlinx.coroutines.delay(160)
                             }
-                            .width(56.dp)
-                            .height(30.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // 线框态 → 实心态交叉淡入，强化“当前所在页”的视觉锚点
-                        Crossfade(
-                            targetState = isSelected,
-                            animationSpec = tween(180),
-                            label = "navGlyphState"
-                        ) { filled ->
-                            NavGlyphIcon(
-                                type = tab.second,
-                                filled = filled,
-                                tint = glyphTint,
-                                knockout = knockout,
-                                strokeWidth = if (filled) 1.8.dp else 2.1.dp
+                            iconBounceTrigger = false
+                        }
+                        val iconBounceScale by animateFloatAsState(
+                            targetValue = if (iconBounceTrigger) 1.15f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.45f,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "tabIconBounce"
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(24.dp))
+                                .bouncyClickable(scaleDown = MotionTokens.PressScale) {
+                                    onTabSelected(pageIndex)
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        scaleX = iconBounceScale
+                                        scaleY = iconBounceScale
+                                    }
+                                    .size(20.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                NavGlyphIcon(
+                                    type = glyph,
+                                    filled = isSelected,
+                                    tint = glyphTint,
+                                    knockout = knockout,
+                                    strokeWidth = if (isSelected) 1.8.dp else 1.95.dp
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(1.dp))
+
+                            Text(
+                                text = label,
+                                color = glyphTint,
+                                fontSize = 10.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                letterSpacing = 0.1.sp
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(3.dp))
-
-                    Text(
-                        text = tab.first,
-                        color = glyphTint,
-                        fontSize = 11.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        letterSpacing = 0.2.sp
-                    )
                 }
+            }
+        }
+
+        // 右侧独立圆形液态玻璃搜索按钮
+        val searchBg = when {
+            isSearchSelected && !lightSurface -> Color.White.copy(alpha = 0.24f)
+            isSearchSelected -> Color(0xDCF2F2F7)
+            else -> glassBg
+        }
+        val searchTint = if (isSearchSelected) activeTint else idleTint
+
+        Surface(
+            modifier = Modifier
+                .size(NavBarHeight)
+                .clip(CircleShape)
+                .bouncyClickable(scaleDown = MotionTokens.PressScale) {
+                    onTabSelected(1)
+                },
+            shape = CircleShape,
+            color = searchBg,
+            border = BorderStroke(
+                width = if (isSearchSelected) 1.2.dp else 0.9.dp,
+                color = if (isSearchSelected) activeTint.copy(alpha = 0.35f) else glassBorder
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (lightSurface) 0.24f else 0.08f),
+                                Color.Transparent
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                NavGlyphIcon(
+                    type = NavGlyph.Search,
+                    filled = isSearchSelected,
+                    tint = searchTint,
+                    knockout = knockout,
+                    glyphSize = 20.dp,
+                    strokeWidth = if (isSearchSelected) 2.1.dp else 1.95.dp
+                )
             }
         }
     }
