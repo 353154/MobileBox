@@ -94,6 +94,7 @@ import com.damon.mobilebox.data.tvbox.LiveChannel
 import com.damon.mobilebox.data.tvbox.LiveChannelGroup
 import com.damon.mobilebox.data.tvbox.TvBoxParser
 import com.damon.mobilebox.ui.components.AmbientBackdrop
+import com.damon.mobilebox.ui.theme.MotionTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -2341,7 +2342,7 @@ private fun PlayerControlChip(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.92f else 1f,
+        targetValue = if (isPressed && enabled) MotionTokens.PressScale else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium

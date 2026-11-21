@@ -38,6 +38,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import com.damon.mobilebox.ui.theme.MotionTokens
 
 /**
  * 当前详情页对应的共享元素 key（由 AppNavigation 的 detail composable 显式维护）。
@@ -149,7 +150,7 @@ fun StandardPosterCard(
         modifier = modifier
             .fillMaxWidth()
             .bouncyClickable(
-                scaleDown = 0.94f,
+                scaleDown = MotionTokens.PressScale,
                 onClick = onClick
             )
     ) {

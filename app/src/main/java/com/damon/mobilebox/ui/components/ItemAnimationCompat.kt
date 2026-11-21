@@ -17,6 +17,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.damon.mobilebox.ui.theme.MotionTokens
 
 /**
  * 兼容并统一 Compose 的 animateItem 语法：
@@ -46,7 +47,7 @@ fun LazyGridItemScope.animateItem(
 @Composable
 fun Modifier.bouncyClickable(
     enabled: Boolean = true,
-    scaleDown: Float = 0.93f,
+    scaleDown: Float = MotionTokens.PressScale,
     hapticFeedback: Boolean = true,
     onClick: () -> Unit
 ): Modifier {

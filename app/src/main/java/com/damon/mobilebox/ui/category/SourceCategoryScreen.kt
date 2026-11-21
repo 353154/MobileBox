@@ -68,6 +68,7 @@ import com.damon.mobilebox.ui.components.StandardPullToRefreshBox
 import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.components.posterParallax3D
 import com.damon.mobilebox.ui.player.VideoDetailData
+import com.damon.mobilebox.ui.theme.MotionTokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -427,7 +428,7 @@ private fun SourcePoster(entry: VideoDetailData, onClick: (VideoDetailData) -> U
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.93f else 1f,
+        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium

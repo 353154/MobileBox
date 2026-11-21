@@ -59,6 +59,7 @@ import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.HapticHelper
+import com.damon.mobilebox.ui.theme.MotionTokens
 
 /**
  * 分类页（TMDB 版，2026-11-07 新建）。
@@ -130,7 +131,7 @@ fun TmdbCategoryScreen(
                 val searchInteraction = remember { MutableInteractionSource() }
                 val searchPressed by searchInteraction.collectIsPressedAsState()
                 val searchScale by animateFloatAsState(
-                    targetValue = if (searchPressed) 0.88f else 1f,
+                    targetValue = if (searchPressed) MotionTokens.PressScale else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
                 )
                 IconButton(
@@ -256,7 +257,7 @@ private fun CategoryPoster(entry: TmdbMeta, onClick: (TmdbMeta) -> Unit) {
             .width(112.dp)
             .clip(RoundedCornerShape(12.dp))
             .bouncyClickable(
-                scaleDown = 0.93f,
+                scaleDown = MotionTokens.PressScale,
                 onClick = { onClick(entry) }
             )
     ) {
@@ -294,7 +295,7 @@ private fun MediaChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
+        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
     )
     val bgColor by animateColorAsState(
@@ -311,7 +312,7 @@ private fun MediaChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .height(32.dp)
             .clip(CircleShape)
             .background(bgColor)
-            .bouncyClickable(scaleDown = 0.92f) {
+            .bouncyClickable(scaleDown = MotionTokens.PressScale) {
                 HapticHelper.selection()
                 onClick()
             }

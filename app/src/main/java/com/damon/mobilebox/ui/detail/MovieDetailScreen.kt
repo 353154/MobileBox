@@ -117,6 +117,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.input.pointer.pointerInput
 import com.damon.mobilebox.data.tmdb.TmdbPerson
+import com.damon.mobilebox.ui.theme.MotionTokens
 
 private val HeroScrim = Color(0xFF080B12)
 // B 层统一字色：整屏会随滚动变白，深色文字才可读；不跟随 MaterialTheme 的灰阶/主题蓝
@@ -1746,8 +1747,10 @@ private fun FavoriteToggle(contained: Boolean, isFavorite: Boolean, onClick: () 
         if (isFavorite) {
             bounceTrigger = true
             delay(150)
-            bounceTrigger = false
         }
+        // 复位放在 if 之外：追剧后 150ms 内取消收藏时，旧协程被取消也能由新协程归位，
+        // 否则 bounceTrigger 永久为 true，图标一直停在 1.25f 放大态。
+        bounceTrigger = false
     }
     val bounceScale by animateFloatAsState(
         targetValue = if (bounceTrigger) 1.25f else 1f,
@@ -1765,7 +1768,7 @@ private fun FavoriteToggle(contained: Boolean, isFavorite: Boolean, onClick: () 
                 .size(48.dp)
                 .clip(CircleShape)
                 .background(Color(0xFFE4E7EE))
-                .bouncyClickable(scaleDown = 0.88f) { onClick() },
+                .bouncyClickable(scaleDown = MotionTokens.PressScale) { onClick() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1784,7 +1787,7 @@ private fun FavoriteToggle(contained: Boolean, isFavorite: Boolean, onClick: () 
                 }
                 .size(36.dp)
                 .clip(CircleShape)
-                .bouncyClickable(scaleDown = 0.88f) { onClick() },
+                .bouncyClickable(scaleDown = MotionTokens.PressScale) { onClick() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1963,7 +1966,7 @@ private fun RelatedWorksRow(items: List<TmdbRelatedWork>, onOpen: (TmdbRelatedWo
                     .height(96.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .bouncyClickable(
-                        scaleDown = 0.95f,
+                        scaleDown = MotionTokens.PressScale,
                         onClick = { onOpen(work) }
                     )
                     .padding(8.dp)
@@ -2312,7 +2315,7 @@ private fun QuickEpisodeButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1f,
+        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -2479,7 +2482,7 @@ private fun QuickEpisodeDialog(
                 val itemInteraction = remember { MutableInteractionSource() }
                 val itemPressed by itemInteraction.collectIsPressedAsState()
                 val itemScale by animateFloatAsState(
-                    targetValue = if (itemPressed) 0.93f else 1f,
+                    targetValue = if (itemPressed) MotionTokens.PressScale else 1f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
                         stiffness = Spring.StiffnessMedium
@@ -2569,7 +2572,7 @@ private fun CastRow(
                 modifier = Modifier
                     .width(68.dp)
                     .bouncyClickable(
-                        scaleDown = 0.88f,
+                        scaleDown = MotionTokens.PressScale,
                         onClick = { onPersonClick(person) }
                     )
             ) {

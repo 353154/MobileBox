@@ -79,6 +79,7 @@ import com.damon.mobilebox.data.tmdb.TmdbPersonProfile
 import com.damon.mobilebox.data.tmdb.TmdbPersonWork
 import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.ui.components.PosterImage
+import com.damon.mobilebox.ui.theme.MotionTokens
 import java.util.Locale
 
 /**
@@ -135,7 +136,7 @@ fun PersonTimelineScreen(
     // 第 0 项是等高占位，所以它的滚动偏移就是「用户已经往上滑了多远」。
     // 与详情页 veilProgress 同一口径：整屏遮罩 alpha 随滚动 0→1 均匀增长，
     // 系数 0.9 让海报墙被「慢慢」盖掉（详情页 hero 用 0.65）。
-    val veilProgress by remember(headerHeightPx) {
+    val veilProgressState = remember(headerHeightPx) {
         derivedStateOf {
             val scrolled = if (listState.firstVisibleItemIndex == 0) {
                 listState.firstVisibleItemScrollOffset.toFloat()
@@ -179,11 +180,11 @@ fun PersonTimelineScreen(
         // 2. 整屏遮罩（详情页 A/B 同款）：全屏纯 surface 色矩形，alpha 随滚动 0→1
         //    均匀交叉淡入。不是白色面板从下往上盖，也不是空间上的透明→白渐变 ——
         //    整屏同一个 alpha，任何时刻都没有边界、没有渐变起始段、没有灰带。
-        val veil = veilProgress
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .drawBehind { drawRect(veilColor.copy(alpha = veil)) }
+                // 与详情页 A/B 遮罩一致：draw 阶段读 State，滚动时整屏零重组。
+                .drawBehind { drawRect(veilColor.copy(alpha = veilProgressState.value)) }
         )
 
         // 3. B 层：整层完全透明，内容直接浮在遮罩上；第 0 项只是等高透明占位。
@@ -203,7 +204,7 @@ fun PersonTimelineScreen(
                     initialName = initialName,
                     primary = primary,
                     secondary = secondary,
-                    veil = veil,
+                    veilState = veilProgressState,
                     modifier = Modifier.onGloballyPositioned {
                         infoBlockHeightPx = it.size.height.toFloat()
                     }
@@ -253,7 +254,7 @@ fun PersonTimelineScreen(
         val backInteraction = remember { MutableInteractionSource() }
         val backPressed by backInteraction.collectIsPressedAsState()
         val backScale by animateFloatAsState(
-            targetValue = if (backPressed) 0.90f else 1f,
+            targetValue = if (backPressed) MotionTokens.PressScale else 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMedium
@@ -405,10 +406,12 @@ private fun PersonInfoBlock(
     initialName: String,
     primary: Color,
     secondary: Color,
-    veil: Float,
+    veilState: State<Float>,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    // 只在这一块内解包：滚动重组范围由整屏收敛到人物信息本身。
+    val veil = veilState.value
     val textColor = lerp(Color.White, primary, veil)
     val subColor = lerp(Color.White.copy(alpha = 0.82f), secondary, veil)
     val infoShadow = Shadow(
@@ -667,7 +670,7 @@ private fun TimelineRow(
         val interactionSource = remember { MutableInteractionSource() }
         val isCardPressed by interactionSource.collectIsPressedAsState()
         val cardPressScale by animateFloatAsState(
-            targetValue = if (isCardPressed) 0.95f else 1f,
+            targetValue = if (isCardPressed) MotionTokens.PressScale else 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMedium

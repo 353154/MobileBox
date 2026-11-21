@@ -76,6 +76,7 @@ import com.damon.mobilebox.ui.components.ModernToastMessage
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.StandardDialog
 import com.damon.mobilebox.ui.player.VideoDetailData
+import com.damon.mobilebox.ui.theme.MotionTokens
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -506,7 +507,7 @@ private fun WatchListRowItem(
         modifier = Modifier
             .fillMaxWidth()
             .wrapContentHeight()
-            .bouncyClickable(scaleDown = 0.97f) { onClick() },
+            .bouncyClickable(scaleDown = MotionTokens.PressScale) { onClick() },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = cardContainerColor),
         // 卡片视觉减负：移除显性描边，依靠 #F2F2F7 浅灰底层背景与纯白无边框卡片拉开呼吸感

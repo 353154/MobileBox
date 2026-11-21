@@ -72,6 +72,7 @@ import com.damon.mobilebox.data.tmdb.TmdbSortOption
 import com.damon.mobilebox.data.watch.PlaybackSettings
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.posterParallax3D
+import com.damon.mobilebox.ui.theme.MotionTokens
 
 private enum class PersonRoleFilter(val label: String, val roleKeyword: String?) {
     ALL("全部身份", null),
@@ -576,7 +577,7 @@ private fun SectionGridTile(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.93f else 1f,
+        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium

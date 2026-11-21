@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
@@ -343,7 +344,8 @@ fun CategoryScreen(
 @Composable
 fun CategorySkeletonGrid() {
     val transition = rememberInfiniteTransition(label = "category_shimmer")
-    val translateAnim by transition.animateFloat(
+    // 进度保留为 State<Float>，只在 draw 阶段读：扫光期间不重组整棵骨架树。
+    val translateAnim = transition.animateFloat(
         initialValue = -300f,
         targetValue = 1500f,
         animationSpec = infiniteRepeatable(
@@ -353,15 +355,21 @@ fun CategorySkeletonGrid() {
         label = "shimmer_anim"
     )
 
-    val shimmerBrush = Brush.linearGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-        ),
-        start = Offset(translateAnim, translateAnim),
-        end = Offset(translateAnim + 400f, translateAnim + 400f)
-    )
+    val skeletonColor = MaterialTheme.colorScheme.surfaceVariant
+    val shimmerModifier = Modifier.drawBehind {
+        val t = translateAnim.value
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    skeletonColor.copy(alpha = 0.35f),
+                    skeletonColor.copy(alpha = 0.65f),
+                    skeletonColor.copy(alpha = 0.35f)
+                ),
+                start = Offset(t, t),
+                end = Offset(t + 400f, t + 400f)
+            )
+        )
+    }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -378,7 +386,7 @@ fun CategorySkeletonGrid() {
                         .fillMaxWidth()
                         .aspectRatio(0.7f)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(shimmerBrush)
+                        .then(shimmerModifier)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Box(
@@ -386,7 +394,7 @@ fun CategorySkeletonGrid() {
                         .fillMaxWidth(0.75f)
                         .height(14.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(shimmerBrush)
+                        .then(shimmerModifier)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(
@@ -394,7 +402,7 @@ fun CategorySkeletonGrid() {
                         .fillMaxWidth(0.45f)
                         .height(11.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(shimmerBrush)
+                        .then(shimmerModifier)
                 )
             }
         }

@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.damon.mobilebox.ui.components.CupertinoSwitch
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.HapticHelper
+import com.damon.mobilebox.ui.theme.MotionTokens
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -304,7 +305,7 @@ fun PlayerMenuPanel(
                             .fillMaxWidth()
                             .padding(horizontal = 18.dp)
                             .padding(bottom = 12.dp)
-                            .bouncyClickable(scaleDown = 0.95f) {
+                            .bouncyClickable(scaleDown = MotionTokens.PressScale) {
                                 HapticHelper.tap()
                                 onNextEpisode()
                             }
@@ -369,7 +370,7 @@ private fun TrackOptionRow(label: String, selected: Boolean, onClick: () -> Unit
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .bouncyClickable(scaleDown = 0.97f) {
+            .bouncyClickable(scaleDown = MotionTokens.PressScale) {
                 HapticHelper.selection()
                 onClick()
             }
@@ -597,7 +598,7 @@ private fun EpisodeGrid(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .height(44.dp)
-                    .bouncyClickable(scaleDown = 0.92f) {
+                    .bouncyClickable(scaleDown = MotionTokens.PressScale) {
                         HapticHelper.selection()
                         onSelect(ep)
                     }
@@ -640,7 +641,7 @@ private fun OptionList(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .bouncyClickable(scaleDown = 0.96f) {
+                    .bouncyClickable(scaleDown = MotionTokens.PressScale) {
                         HapticHelper.selection()
                         onSelect(index)
                     }
