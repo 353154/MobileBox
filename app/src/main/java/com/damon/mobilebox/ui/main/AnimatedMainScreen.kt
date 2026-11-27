@@ -123,9 +123,6 @@ import com.damon.mobilebox.ui.components.BingWallpaperBackdrop
 import com.damon.mobilebox.ui.components.BingWallpaperStore
 import com.damon.mobilebox.ui.components.GlassControlButton
 import com.damon.mobilebox.ui.components.ChannelLogo
-import com.damon.mobilebox.ui.category.CategoryScreen
-import com.damon.mobilebox.ui.category.SourceCategoryScreen
-import com.damon.mobilebox.ui.category.TmdbCategoryScreen
 import com.damon.mobilebox.ui.profile.ProfileScreen
 import com.damon.mobilebox.ui.profile.WatchListType
 import com.damon.mobilebox.ui.search.SearchScreen
@@ -2145,16 +2142,6 @@ private val NavBarHeight = 54.dp
  * 在导航栏图标上方「化开」的深浅必须一致，否则切 Tab 会看到三种不同的收尾。
  */
 private val LIVE_FADE_HEIGHT = 110.dp
-
-/**
- * 分类页用哪个实现。
- *
- * `0` = 采集源版（默认）：左上角是可切换的当前数据源，行 = 源里真实的一级分类，
- *       行内横滑海报，版式与首页第二屏以下同一套（`SourceCategoryScreen`）
- * `1` = TMDB 版：行 = 电影 / 剧集类型（`TmdbCategoryScreen`）
- * `2` = 旧版：站点 + 一级分类双列网格（`CategoryScreen`，代码整份保留）
- */
-private const val CategoryVariant = 0
 
 /**
  * 是否绘制玻璃面板（填充 + 折射 + 外缘高光）。

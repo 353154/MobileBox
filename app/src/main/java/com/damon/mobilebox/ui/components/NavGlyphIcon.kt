@@ -32,7 +32,7 @@ import kotlin.math.sin
  * 3. 所有实心镂空（首页门洞、直播播放三角、设置中心圆孔）一律使用 PathOperation.Difference
  *    做真透明布尔挖空，绝不绘制假底色补丁（适配浅灰底、深色底及首页沉浸式海报背景）。
  */
-enum class NavGlyph { Home, Category, Search, Live, Settings, Profile }
+enum class NavGlyph { Home, Search, Live, Settings, Profile }
 
 private const val GRID = 24f
 
@@ -56,7 +56,6 @@ fun NavGlyphIcon(
         val baseStroke = (strokeWidth.toPx() * 0.88f).coerceAtLeast(1.65.dp.toPx())
         when (type) {
             NavGlyph.Home -> drawHomeGlyph(tint, filled, baseStroke)
-            NavGlyph.Category -> drawCategoryGlyph(tint, filled, baseStroke * 0.95f)
             NavGlyph.Search -> drawSearchGlyph(tint, filled, baseStroke)
             NavGlyph.Live -> drawLiveGlyph(tint, filled, baseStroke)
             NavGlyph.Settings -> drawSettingsGlyph(tint, filled, baseStroke * 0.94f)
@@ -101,29 +100,6 @@ private fun DrawScope.drawHomeGlyph(tint: Color, filled: Boolean, stroke: Float)
             path = house,
             color = tint,
             style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-    }
-}
-
-// ---------------------------------------------------------------------------
-// 分类：2x2 等距圆角方格（收敛外框与内缝比例，保持轻盈透气）
-// ---------------------------------------------------------------------------
-private fun DrawScope.drawCategoryGlyph(tint: Color, filled: Boolean, stroke: Float) {
-    val side = 6.5f
-    val radius = 2.2f
-    val corners = listOf(
-        3.8f to 3.8f,
-        13.7f to 3.8f,
-        3.8f to 13.7f,
-        13.7f to 13.7f
-    )
-    corners.forEach { (x, y) ->
-        drawRoundRect(
-            color = tint,
-            topLeft = pt(x, y),
-            size = Size(px(side), px(side)),
-            cornerRadius = CornerRadius(px(radius), px(radius)),
-            style = if (filled) Fill else Stroke(stroke)
         )
     }
 }
