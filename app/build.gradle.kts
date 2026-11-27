@@ -129,6 +129,8 @@ val archRules = listOf(
         "禁止 setContentView / ViewBinding：Activity 只做 setContent（RULES R3）"),
     Triple("kt", Regex("""startActivityForResult\s*\("""),
         "禁止废弃 API startActivityForResult：改用 ActivityResultContracts（RULES R4）"),
+    Triple("kt", Regex("""navigate\s*\(\s*""""),
+        "禁止手写路由字符串：一律用 ui/navigation/Routes.kt 的类型化构造（RULES R10）"),
     Triple("xml", Regex("""android:focusable\s*=\s*"true""""),
         "禁止 D-pad 焦点导航：交互只允许触控（RULES R5）")
 )
