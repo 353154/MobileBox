@@ -62,7 +62,8 @@ android {
         jvmTarget = "17"
     }
     buildFeatures {
-        viewBinding = true
+        // 单 Activity + 纯 Compose：全仓无 View 布局、无 ViewBinding、无 Fragment。
+        // 新增 XML 布局属于架构回归，verifyArchitecture 会拦下。
         compose = true
         buildConfig = true
     }
@@ -73,12 +74,9 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
+    // material 只为了 themes.xml 的 Theme.Material3.* 父样式（启动窗口底色）；
+    // 页面渲染全部走 Compose。去掉它需要同时换平台主题并真机验收，见 TASKS.md A-6。
     implementation(libs.google.material)
-    implementation(libs.androidx.constraintlayout)
-    implementation(libs.androidx.fragment.ktx)
-    implementation(libs.androidx.navigation.fragment.ktx)
-    implementation(libs.androidx.navigation.ui.ktx)
     implementation(libs.androidx.navigation.compose)
 
     // DataStore 偏好存储
@@ -112,3 +110,63 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
 }
+
+// ---------------------------------------------------------------------------
+// 架构防回归闸门（机器可执行版；规则正文与理由见 engineering/RULES.md）
+//
+// 只收录「当前代码已经 100% 满足」的规则：闸门一旦引入就必须是绿的，否则会被
+// 当成噪声关掉。每批治理删掉一类混乱后，就在这里补上对应规则并同步 RULES.md。
+// ---------------------------------------------------------------------------
+val archRules = listOf(
+    // kind: 只对文件名后缀生效（kt = Kotlin 源码，xml = 资源与清单）
+    Triple("kt", Regex("""import\s+androidx\.(fragment|leanback)\.|\bFragment\(\)"""),
+        "禁止 Fragment / Leanback：单 Activity + 纯 Compose（RULES R1）"),
+    Triple("kt", Regex("""import\s+androidx\.appcompat\.|import\s+com\.google\.android\.material\."""),
+        "禁止引入 View 体系库：Compose 之外没有第二套 UI 栈（RULES R2）"),
+    Triple("kt", Regex("""\bR\.(layout|menu|navigation|id|drawable|color)\."""),
+        "禁止引用 XML 视图资源：界面全部由 Compose 构建（RULES R3）"),
+    Triple("kt", Regex("""setContentView\s*\(|ViewBinding"""),
+        "禁止 setContentView / ViewBinding：Activity 只做 setContent（RULES R3）"),
+    Triple("kt", Regex("""startActivityForResult\s*\("""),
+        "禁止废弃 API startActivityForResult：改用 ActivityResultContracts（RULES R4）"),
+    Triple("xml", Regex("""android:focusable\s*=\s*"true""""),
+        "禁止 D-pad 焦点导航：交互只允许触控（RULES R5）")
+)
+
+val verifyArchitecture by tasks.registering {
+    group = "verification"
+    description = "扫描源码禁止项，防止已消除的架构混乱重新进入"
+    val moduleDir = projectDir
+    val scanRoots = listOf(
+        file("src/main/java"),
+        file("src/main/res"),
+        file("src/main/AndroidManifest.xml")
+    )
+    inputs.files(scanRoots.filter { it.exists() })
+    doLast {
+        val problems = mutableListOf<String>()
+        scanRoots.filter { it.exists() }.forEach { root ->
+            root.walkTopDown()
+                .filter { it.isFile && (it.extension == "kt" || it.extension == "xml") }
+                .forEach { src ->
+                    val text = src.readText()
+                    archRules.filter { it.first == src.extension }.forEach { (_, pattern, message) ->
+                        pattern.findAll(text).forEach { hit ->
+                            val line = text.substring(0, hit.range.first).count { it == '\n' } + 1
+                            problems += "${src.relativeTo(moduleDir)}:$line  $message  →  ${hit.value.trim()}"
+                        }
+                    }
+                }
+        }
+        if (problems.isNotEmpty()) {
+            throw GradleException(
+                "架构闸门未通过（${problems.size} 处），规则见 engineering/RULES.md：\n" +
+                    problems.joinToString("\n") { "  $it" }
+            )
+        }
+        logger.lifecycle("verifyArchitecture: 通过（${archRules.size} 条规则）")
+    }
+}
+
+// 每次编译前先过闸门：规则被破坏时在几秒内失败，而不是等整包编译完。
+tasks.named("preBuild") { dependsOn(verifyArchitecture) }
