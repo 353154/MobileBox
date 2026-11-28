@@ -133,6 +133,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.damon.mobilebox.ui.theme.PosterInk
 
 /**
  * 首页一行横滑。[key] 用于快照回写时把三行对应回磁盘字段，别用标题去匹配 ——
@@ -1124,7 +1125,7 @@ private fun TopicCollectionCard(
 ) {
     val lead = spec.items.firstOrNull() ?: return
     val subItems = spec.items
-    val primaryTextColor = if (lightSurface) Color(0xFF1F2328) else Color(0xFFF0F3F6)
+    val primaryTextColor = if (lightSurface) PosterInk.Primary else PosterInk.PrimaryDark
     val secondaryTextColor = if (lightSurface) Color(0xFF656D76) else Color(0xFF9EA7B3)
 
     Column(
@@ -1380,7 +1381,7 @@ private fun GenreBrowseRowSection(
 ) {
     val cardBg = if (lightSurface) Color(0xFFF2F1EC) else Color(0xFF1E2229)
     val cardBorder = if (lightSurface) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f)
-    val titleColor = if (lightSurface) Color(0xFF1F2328) else Color(0xFFF0F3F6)
+    val titleColor = if (lightSurface) PosterInk.Primary else PosterInk.PrimaryDark
 
     var dynamicGenres by remember(activeLangKey) { mutableStateOf<List<GenreBrowseItem>>(emptyList()) }
     LaunchedEffect(activeLangKey) {
@@ -1495,7 +1496,7 @@ private fun TopRatedPosterWallCard(
     if (items.isEmpty()) return
     val cardBg = if (lightSurface) Color(0xFFF6F6F9) else Color(0xFF1B1F26)
     val cardBorder = if (lightSurface) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f)
-    val titleColor = if (lightSurface) Color(0xFF1F2328) else Color(0xFFF0F3F6)
+    val titleColor = if (lightSurface) PosterInk.Primary else PosterInk.PrimaryDark
 
     // 准备 18 张海报（3 行 × 每行 6 张循环传送带），不足 18 张时循环取用避免空缺
     val colsPerRow = 6

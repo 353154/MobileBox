@@ -138,7 +138,6 @@ import com.damon.mobilebox.data.tvbox.LiveChannel
 import com.damon.mobilebox.data.tvbox.TvBoxSite
 import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.ui.settings.ModernSettingsScreen
-import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.damon.mobilebox.data.tmdb.TmdbMeta

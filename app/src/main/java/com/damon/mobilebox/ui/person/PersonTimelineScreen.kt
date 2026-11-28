@@ -81,6 +81,7 @@ import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.theme.MotionTokens
 import java.util.Locale
+import com.damon.mobilebox.ui.theme.PosterInk
 
 /**
  * 演职人员作品时间轴（2026-11-08 新增）。
@@ -282,7 +283,7 @@ fun PersonTimelineScreen(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "返回",
-                tint = Color(0xFF1F2328),
+                tint = PosterInk.Primary,
                 modifier = Modifier.size(20.dp)
             )
         }

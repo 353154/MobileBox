@@ -57,6 +57,7 @@ import com.damon.mobilebox.ui.theme.ThemeColorMode
 import com.damon.mobilebox.ui.theme.ThemeManager
 import com.damon.mobilebox.ui.theme.ThemePreference
 import kotlinx.coroutines.launch
+import com.damon.mobilebox.ui.theme.LightGroupedPageBackground
 
 /*
  * 设置页本体（A-3 / B33）：从 `AnimatedMainScreen` 里搬出来。
@@ -97,7 +98,8 @@ fun ModernSettingsScreen(
 
     val view = LocalView.current
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val pageBackgroundColor = if (isLight) Color(0xFFF2F2F7) else MaterialTheme.colorScheme.background
+    val pageBackgroundColor =
+        if (isLight) LightGroupedPageBackground else MaterialTheme.colorScheme.background
 
     DisposableEffect(isLight) {
         val window = (view.context as? Activity)?.window

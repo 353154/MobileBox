@@ -83,6 +83,7 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import com.damon.mobilebox.ui.theme.LightGroupedPageBackground
 
 /** 「我的」页三个入口共用一个列表页，靠这个枚举区分数据源与标题。 */
 enum class WatchListType(val title: String) {
@@ -307,7 +308,8 @@ fun WatchListScreen(
     }
 
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val pageBackgroundColor = if (isLight) Color(0xFFF2F2F7) else MaterialTheme.colorScheme.background
+    val pageBackgroundColor =
+        if (isLight) LightGroupedPageBackground else MaterialTheme.colorScheme.background
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
