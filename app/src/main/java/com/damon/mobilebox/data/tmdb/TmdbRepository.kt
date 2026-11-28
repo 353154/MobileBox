@@ -2,6 +2,7 @@ package com.damon.mobilebox.data.tmdb
 
 import android.content.Context
 import android.os.SystemClock
+import com.damon.mobilebox.core.text.TitleNormalizer
 import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.data.settings.TmdbRegionFilter
 import com.google.gson.Gson
@@ -85,9 +86,9 @@ object TmdbRepository {
         typeHint: String,
         subtitle: String = ""
     ): TmdbMeta? {
-        val query = TmdbMatcher.normalize(title)
+        val query = TitleNormalizer.normalize(title)
         if (query.length < 2) return null
-        val year = TmdbMatcher.extractYear(yearText)
+        val year = TitleNormalizer.extractYear(yearText)
         val type = TmdbMatcher.guessType(typeHint, subtitle)
 
         val primaryKey = queryKey(query, year, type)

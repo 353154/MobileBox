@@ -1,5 +1,6 @@
 package com.damon.mobilebox.data.tmdb
 
+import com.damon.mobilebox.core.text.TitleNormalizer
 import com.damon.mobilebox.data.tvbox.TvBoxParser
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.core.model.VideoDetailData
@@ -42,7 +43,7 @@ object TmdbSourceFinder {
     ): VideoDetailData? {
         val word = rawTitle.trim()
         if (word.isBlank()) return null
-        val want = TmdbMatcher.normalize(word)
+        val want = TitleNormalizer.normalize(word)
         if (want.isEmpty()) return null
 
         val allSites = TvBoxRepository.currentSites.value
@@ -102,7 +103,7 @@ object TmdbSourceFinder {
         ?.first
 
     private fun scoreOf(detail: VideoDetailData, want: String, wantYear: Int?): Int? {
-        val name = TmdbMatcher.normalize(detail.title)
+        val name = TitleNormalizer.normalize(detail.title)
         if (name.isBlank()) return null
         var score = when {
             name == want -> 60
@@ -111,7 +112,7 @@ object TmdbSourceFinder {
             // 没有公共前缀近似这档：源站的「第二季」「剧场版」会被当成同一部。
             else -> return null
         }
-        val year = TmdbMatcher.extractYear(detail.year)
+        val year = TitleNormalizer.extractYear(detail.year)
         if (wantYear != null && year != null) {
             score += when {
                 year == wantYear -> 25

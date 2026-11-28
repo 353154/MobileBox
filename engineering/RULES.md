@@ -13,5 +13,6 @@
 | R10 | 导航使用 `Routes` 构造路径 | `navigate`、`composable` 以字面量传入路径，含 `route =` 写法；不追踪间接变量 | B2 / B4 |
 | R12 | `data` 不反向引用应用表现层 | `data` 包目录中的 `com.damon.mobilebox.ui.*` 导入与限定引用 | B5 |
 | R13 | 共享设置独立于 TMDB 和观影数据 | `data/settings` 中对 `data/tmdb` 或 `data/watch` 的直接导入与限定引用 | B6 |
+| R14 | 观影数据不反向依赖 TMDB | `data/watch` 中对 `data/tmdb` 的直接导入与限定引用；片名归一用 `core/text` | B9 |
 
 新增规则须先迁移全部现存违规用法，并能用真实调用及反例验证。尚未迁移的候选项见 [TASKS.md](TASKS.md)，不当成现行规则。

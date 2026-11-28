@@ -7,7 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.damon.mobilebox.data.tmdb.TmdbMatcher
+import com.damon.mobilebox.core.text.TitleNormalizer
 import com.damon.mobilebox.core.model.VideoDetailData
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -131,7 +131,7 @@ object WatchStore {
                 detailMemoryCache["id:$clean"] = detail
             }
         }
-        val normTitle = TmdbMatcher.normalize(detail.title)
+        val normTitle = TitleNormalizer.normalize(detail.title)
         if (normTitle.isNotEmpty()) {
             detailMemoryCache["title:$normTitle"] = detail
         }
@@ -183,10 +183,10 @@ object WatchStore {
         if (rawTitle.isNotEmpty()) {
             detailMemoryCache["raw:$rawTitle"]?.takeIf { it.routes.isNotEmpty() }?.let { return it }
         }
-        val normTitle = TmdbMatcher.normalize(title)
+        val normTitle = TitleNormalizer.normalize(title)
         if (normTitle.isNotEmpty()) {
             detailMemoryCache["title:$normTitle"]?.takeIf { it.routes.isNotEmpty() }?.let { return it }
-            val noYear = TmdbMatcher.stripTrailingYear(normTitle)
+            val noYear = TitleNormalizer.stripTrailingYear(normTitle)
             if (noYear != normTitle) {
                 detailMemoryCache["title:$noYear"]?.takeIf { it.routes.isNotEmpty() }?.let { return it }
             }
@@ -202,7 +202,7 @@ object WatchStore {
     /**
      * 判断两条记录是否属于同一部影视作品：
      * 从 TMDB 首页/搜索进入时路由 id 为 `tmdb:movie:xxx`，而源站搜到线路后 `finalData.id` 是采集站 `vod_id`。
-     * 因此除比对 `videoId` 外，还需比对归一化片名（`TmdbMatcher.normalize`），保证「追剧清单」与「观看历史」状态一致。
+     * 因此除比对 `videoId` 外，还需比对归一化片名（`TitleNormalizer.normalize`），保证「追剧清单」与「观看历史」状态一致。
      */
     fun isSameWork(idA: String, titleA: String, idB: String, titleB: String): Boolean {
         val a = idA.trim()
@@ -211,11 +211,11 @@ object WatchStore {
         val tA = titleA.trim()
         val tB = titleB.trim()
         if (tA.isNotEmpty() && tA == tB) return true
-        val normA = TmdbMatcher.normalize(tA)
-        val normB = TmdbMatcher.normalize(tB)
+        val normA = TitleNormalizer.normalize(tA)
+        val normB = TitleNormalizer.normalize(tB)
         if (normA.isNotEmpty() && normA == normB) return true
-        val noYearA = TmdbMatcher.stripTrailingYear(normA)
-        val noYearB = TmdbMatcher.stripTrailingYear(normB)
+        val noYearA = TitleNormalizer.stripTrailingYear(normA)
+        val noYearB = TitleNormalizer.stripTrailingYear(normB)
         if (noYearA.isNotEmpty() && noYearA == noYearB) return true
         if (noYearA.isNotEmpty() && noYearB.isNotEmpty()) {
             if (noYearA.startsWith(noYearB) || noYearB.startsWith(noYearA)) {

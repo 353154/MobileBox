@@ -1,6 +1,7 @@
 package com.damon.mobilebox.data.tmdb
 
 import android.content.Context
+import com.damon.mobilebox.core.text.TitleNormalizer
 import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -100,10 +101,10 @@ object TmdbCache {
 
     /** 按片名从已缓存的刮削条目中查找（用于观看历史等列表直接取出 16:9 横版 backdrop/剧照）。 */
     fun findByTitle(rawTitle: String): TmdbMeta? {
-        val norm = TmdbMatcher.normalize(rawTitle)
+        val norm = TitleNormalizer.normalize(rawTitle)
         if (norm.isEmpty()) return null
         synchronized(lock) {
-            store.entries.values.firstOrNull { TmdbMatcher.normalize(it.title) == norm }?.let { return it }
+            store.entries.values.firstOrNull { TitleNormalizer.normalize(it.title) == norm }?.let { return it }
             val prefix = "$norm|"
             val id = store.index.entries.firstOrNull { it.key.startsWith(prefix) }?.value ?: return null
             return store.entries[id]
