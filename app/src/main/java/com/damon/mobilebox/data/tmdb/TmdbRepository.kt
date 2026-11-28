@@ -2,11 +2,25 @@ package com.damon.mobilebox.data.tmdb
 
 import android.content.Context
 import android.os.SystemClock
-import com.damon.mobilebox.data.watch.PlaybackSettings
+import com.damon.mobilebox.data.settings.PlaybackSettings
+import com.damon.mobilebox.data.settings.TmdbRegionFilter
 import com.google.gson.Gson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+
+/** 将应用的地区选项映射为 TMDB discover 的语种或原产国参数。 */
+internal fun TmdbRegionFilter.queryParams(globalSetting: TmdbRegionFilter = TmdbRegionFilter.FOLLOW): Map<String, String> =
+    when (resolve(globalSetting)) {
+        TmdbRegionFilter.FOLLOW, TmdbRegionFilter.ZH -> mapOf("with_original_language" to "zh")
+        TmdbRegionFilter.WEST -> mapOf("with_origin_country" to "US|CA|FR|DE|ES|IT")
+        TmdbRegionFilter.UK -> mapOf("with_origin_country" to "GB")
+        TmdbRegionFilter.TW -> mapOf("with_origin_country" to "TW")
+        TmdbRegionFilter.HK -> mapOf("with_origin_country" to "HK")
+        TmdbRegionFilter.JA -> mapOf("with_original_language" to "ja")
+        TmdbRegionFilter.KO -> mapOf("with_original_language" to "ko")
+        TmdbRegionFilter.TH -> mapOf("with_original_language" to "th")
+    }
 
 /**
  * 刮削编排：缓存 → 搜索 → 详情 → 熔断降级。

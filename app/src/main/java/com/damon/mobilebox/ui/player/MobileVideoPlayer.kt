@@ -89,7 +89,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.damon.mobilebox.data.watch.PlaybackSettings
+import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.data.tvbox.EpgGlobalSource
 import com.damon.mobilebox.data.tvbox.EpgPrograms
 import com.damon.mobilebox.data.tvbox.EpgSlot

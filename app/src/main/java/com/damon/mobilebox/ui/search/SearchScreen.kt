@@ -105,7 +105,7 @@ import com.damon.mobilebox.data.tmdb.TmdbPerson
 import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.data.tvbox.SearchHit
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
-import com.damon.mobilebox.data.watch.PlaybackSettings
+import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.ui.category.SourceCategoryScreen
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.StandardDialog

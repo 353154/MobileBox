@@ -7,7 +7,7 @@ import android.util.Rational
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.damon.mobilebox.data.watch.PlaybackSettings
+import com.damon.mobilebox.data.settings.PlaybackSettings
 import java.lang.ref.WeakReference
 
 /**

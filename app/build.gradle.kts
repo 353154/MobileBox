@@ -148,7 +148,10 @@ val archRules = listOf(
         allowedPrefix = "src/main/java/com/damon/mobilebox/core/format/"),
     ArchitectureRule("kt", Regex("""\bcom\.damon\.mobilebox\.ui\.\w"""),
         "数据层不能引用表现层（R12）",
-        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/.*"""))
+        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/.*""")),
+    ArchitectureRule("kt", Regex("""\bcom\.damon\.mobilebox\.data\.(?:tmdb|watch)\b"""),
+        "共享设置不能反向引用 TMDB 或观影数据（R13）",
+        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/settings/.*"""))
 )
 
 val verifyArchitecture by tasks.registering {

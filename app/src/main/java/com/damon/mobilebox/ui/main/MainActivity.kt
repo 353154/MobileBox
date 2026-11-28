@@ -7,7 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.remember
 import com.damon.mobilebox.core.device.DeviceProfileProvider
-import com.damon.mobilebox.data.watch.PlaybackSettings
+import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.ui.navigation.AppNavigation
 import com.damon.mobilebox.ui.player.PipController
 import com.damon.mobilebox.ui.theme.ThemeManager

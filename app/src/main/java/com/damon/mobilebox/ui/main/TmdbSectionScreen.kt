@@ -66,10 +66,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tmdb.TmdbPerson
-import com.damon.mobilebox.data.tmdb.TmdbRegionFilter
+import com.damon.mobilebox.data.settings.TmdbRegionFilter
 import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.data.tmdb.TmdbSortOption
-import com.damon.mobilebox.data.watch.PlaybackSettings
+import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.posterParallax3D
 import com.damon.mobilebox.ui.theme.MotionTokens

@@ -1,4 +1,4 @@
-package com.damon.mobilebox.data.watch
+package com.damon.mobilebox.data.settings
 
 import android.content.Context
 import androidx.compose.runtime.getValue
@@ -10,8 +10,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.damon.mobilebox.data.tmdb.TmdbRegionFilter
-import com.damon.mobilebox.data.tmdb.TmdbRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +51,7 @@ object PlaybackSettings {
     @Volatile
     private var initialized = false
     private var store: DataStore<Preferences>? = null
+    private var onTmdbKeyApplied: () -> Unit = {}
 
     private val _prefs = MutableStateFlow(PlaybackPrefs())
     val prefsFlow: StateFlow<PlaybackPrefs> = _prefs.asStateFlow()
@@ -78,11 +77,15 @@ object PlaybackSettings {
     var appInBackground by mutableStateOf(false)
         private set
 
-    /** 由 Application.onCreate 调用一次。 */
-    fun init(context: Context) {
+    /** 由 Application.onCreate 调用一次。通知在新密钥可读取后同步触发。 */
+    internal fun init(context: Context, onTmdbKeyApplied: () -> Unit) {
+        init(context.applicationContext.playbackDataStore, onTmdbKeyApplied)
+    }
+
+    internal fun init(ds: DataStore<Preferences>, onTmdbKeyApplied: () -> Unit) {
         if (initialized) return
         initialized = true
-        val ds = context.applicationContext.playbackDataStore
+        this.onTmdbKeyApplied = onTmdbKeyApplied
         store = ds
         scope.launch {
             ds.data.collect { prefs ->
@@ -103,7 +106,7 @@ object PlaybackSettings {
                 customTmdbKey = value.customTmdbKey
                 _prefs.value = value
                 if (keyChanged) {
-                    TmdbRepository.onApiKeyChanged()
+                    onTmdbKeyApplied()
                 }
             }
         }
@@ -134,7 +137,7 @@ object PlaybackSettings {
         val cleaned = key.trim()
         customTmdbKey = cleaned
         _prefs.value = _prefs.value.copy(customTmdbKey = cleaned)
-        TmdbRepository.onApiKeyChanged()
+        onTmdbKeyApplied()
         val ds = store ?: return
         scope.launch { ds.edit { it[CUSTOM_TMDB_KEY] = cleaned } }
     }

@@ -109,9 +109,8 @@ import com.damon.mobilebox.ui.main.TmdbApiKeyConfigDialog
 import com.damon.mobilebox.ui.main.TmdbKeyGuideDialog
 import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tmdb.TmdbPerson
-import com.damon.mobilebox.data.tmdb.TmdbRegionFilter
 import com.damon.mobilebox.data.tmdb.TmdbRepository
-import com.damon.mobilebox.data.watch.PlaybackSettings
+import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.ui.components.HeroHeadline
 import com.damon.mobilebox.ui.components.HeroPosterPager
 import com.damon.mobilebox.ui.components.HomeBaseColor

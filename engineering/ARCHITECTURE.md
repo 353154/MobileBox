@@ -7,17 +7,14 @@
 - Android 手机端单模块 `:app`，Kotlin / Jetpack Compose；`MainActivity` 是唯一 Activity 和启动入口，`MobileBoxApp` 初始化进程级服务与 Coil。Media3 ExoPlayer 是实际播放内核。Hilt 当前只承担少量设备侧注入，并未组织全项目的依赖。
 - `MainActivity` → `AppNavigation` → 首页容器、详情、搜索、TMDB 分区和人物页、观影列表。首页容器内有主页、搜索、直播、我的、设置五页。订阅站点分类只由搜索页的 `SourceCategoryScreen` 渲染。直播和详情共用 `MobileVideoPlayer`，分别负责选台与集数/线路编排。
 - `ui/navigation` 负责路由和转场，`ui/components` / `ui/theme` 负责共享 Compose 组件、动效和主题。`ui/detail`、`ui/main`、`ui/search` 等目前既渲染，也消费仓库单例并编排请求；没有通用 ViewModel 层。
-- `data/tvbox` 解析订阅、MacCMS、直播列表和 EPG；`data/tmdb` 接入 TMDB 查询、鉴权、故障切换与缓存，并用 `TmdbSourceFinder` 向 TVBox 找可播线路；`data/watch` 持有观看统计、收藏、WebDAV 与播放偏好；`data/search` 管最近搜索。
+- `data/tvbox` 解析订阅、MacCMS、直播列表和 EPG。`data/tmdb` 负责 TMDB 查询、鉴权、故障切换与缓存，并用 `TmdbSourceFinder` 向 TVBox 找可播线路。`data/watch` 持有观看统计、收藏与 WebDAV，`data/settings` 持有播放和 TMDB 偏好，`data/search` 管理最近搜索。
 - `core/device` 读取设备信息；`core/format` 收敛时间规则；`core/model` 定义数据层和播放器共用的影片详情、线路与分集。模型保留 Compose 的 `@Immutable` 性能提示和原有 JSON 字段；线路展示文案和样片回退仍由 UI 持有。只为减少已确认的耦合建立边界，不以新增 Gradle 模块或统一框架作为目标。
 
-`data` 不再引用 `ui` 包：清除订阅时仓库只清数据状态，页面发起方显式重置自己的搜索结果。仍有少量模型/偏好引用 Compose Runtime，这与包间依赖不是同一问题。
+清除订阅时，仓库清理数据状态，发起操作的页面负责重置搜索结果。R12 检查数据包对应用 UI 包的直接引用。共享模型和部分偏好仍引用 Compose Runtime。
 
-### 尚未解除的耦合
+TMDB 和播放器从 `data/settings` 读取地区、密钥和播放开关。`MobileBoxApp` 将密钥生效通知接到仓库，由仓库重置鉴权及线路状态。观影数据仍使用 `TmdbMatcher` 做标题匹配。
 
-| 现有边 | 原因 | 债项 |
-| :--- | :--- | :--- |
-| `data/watch` ↔ `data/tmdb` | `PlaybackSettings` 修改 Key 时直接触发 TMDB 清理；TMDB 读取播放偏好中的凭据和语言 | D-3 |
-| 导航 / 详情 → `TvBoxRepository.selectedDetail` | 多个调用方通过全局槽传递已解析线路，再按 ID 查候选；不是纯路由参数 | D-6 / D-7 |
+导航和详情仍通过 `TvBoxRepository.selectedDetail` 全局槽传递已解析线路，并按 ID 查其他候选。关联的首帧和恢复验证见 D-6、D-7。
 
 ## 状态所有权与存储契约
 

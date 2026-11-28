@@ -1,7 +1,7 @@
 package com.damon.mobilebox.data.tmdb
 
 import com.damon.mobilebox.BuildConfig
-import com.damon.mobilebox.data.watch.PlaybackSettings
+import com.damon.mobilebox.data.settings.PlaybackSettings
 
 /**
  * TMDB 访问凭据（个人自用版）。

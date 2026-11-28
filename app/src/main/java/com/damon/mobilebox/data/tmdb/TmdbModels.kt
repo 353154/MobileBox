@@ -263,60 +263,6 @@ data class TmdbMeta(
 )
 
 /**
- * 首页与榜单展开页的「TMDB 数据来源语言 / 地区」枚举。
- * 默认值为 [FOLLOW]（跟随系统语言），可在「设置 -> 影视数据源 -> TMDB 数据来源语言」中全局切换，
- * 也可在各个展开页右上角筛选器中单独切换。
- */
-enum class TmdbRegionFilter(val label: String, val settingsTitle: String = label) {
-    FOLLOW("跟随语言", "跟随系统语言"),
-    ZH("中文"),
-    WEST("欧美"),
-    UK("英剧"),
-    TW("台剧"),
-    HK("港剧"),
-    JA("日文"),
-    KO("韩文"),
-    TH("泰文");
-
-    /** 将 [FOLLOW] 解析为实际生效的具体语言/地区。 */
-    fun resolve(globalSetting: TmdbRegionFilter = FOLLOW): TmdbRegionFilter {
-        val target = if (this == FOLLOW) globalSetting else this
-        return if (target == FOLLOW) fromSystemLocale() else target
-    }
-
-    /** 转换为 TMDB discover 接口支持的语种/原产国过滤参数。 */
-    fun queryParams(globalSetting: TmdbRegionFilter = FOLLOW): Map<String, String> =
-        when (resolve(globalSetting)) {
-            FOLLOW, ZH -> mapOf("with_original_language" to "zh")
-            WEST -> mapOf("with_origin_country" to "US|CA|FR|DE|ES|IT")
-            UK -> mapOf("with_origin_country" to "GB")
-            TW -> mapOf("with_origin_country" to "TW")
-            HK -> mapOf("with_origin_country" to "HK")
-            JA -> mapOf("with_original_language" to "ja")
-            KO -> mapOf("with_original_language" to "ko")
-            TH -> mapOf("with_original_language" to "th")
-        }
-
-    companion object {
-        fun fromSystemLocale(): TmdbRegionFilter {
-            val locale = java.util.Locale.getDefault()
-            val lang = locale.language.lowercase()
-            val country = locale.country.uppercase()
-            return when {
-                lang == "zh" && country == "TW" -> TW
-                lang == "zh" && (country == "HK" || country == "MO") -> HK
-                lang == "zh" -> ZH
-                lang == "ja" -> JA
-                lang == "ko" -> KO
-                lang == "th" -> TH
-                lang == "en" && country == "GB" -> UK
-                else -> WEST
-            }
-        }
-    }
-}
-
-/**
  * 分类浏览展开页右上角「排序」筛选项（严格对应参考截图的 5 个选项）。
  */
 enum class TmdbSortOption(val label: String, val sortBy: String) {

@@ -97,7 +97,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.damon.mobilebox.data.watch.PlaybackSettings
+import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.data.watch.WebDavConfig
 import com.damon.mobilebox.ui.theme.MotionTokens
 import com.damon.mobilebox.ui.theme.ThemeManager
@@ -142,7 +142,7 @@ import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.damon.mobilebox.data.tmdb.TmdbMeta
-import com.damon.mobilebox.data.tmdb.TmdbRegionFilter
+import com.damon.mobilebox.data.settings.TmdbRegionFilter
 
 /** 直播的一次观看会话：首帧落地才开，换台 / 关闭播放时结算墙上时长。 */
 private class LiveWatchSession {
