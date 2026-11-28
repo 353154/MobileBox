@@ -103,3 +103,11 @@
 B16 把告警清零过一次，但 Gradle 默认不会因为新告警失败，同一批噪声会重新长回来。给 `:app` 打开 `kotlinOptions.allWarningsAsErrors`，把「零告警」从一次人工清理变成编译期闸门。顺带删掉主题管理器里无人读取的兼容属性 `themePreferenceFlow`——同一类「留着给人看」的死接口。
 
 验证：Debug、单测和 Release 三个 Kotlin 编译任务全量重编译（`--rerun-tasks`）通过；随后在 `src/debug` 临时加入一个含未使用局部变量的文件，构建立即以 `e: warnings found and -Werror specified` 失败并报出 `WarningNegativeProbe.kt:8`，删除后恢复通过。架构检查 12 条、54 个 JVM 测试通过。未构建 APK，未装机。
+
+## B19 · 直播源解析的 JVM 基线
+
+直播是仅次于点播的入口，而 txt（`频道名,url` + `#genre#`）与 m3u（`#EXTINF`）两条解析路径此前没有用例。补 15 条：分组切分与顺序、地址里再出现逗号、注释/空行/无地址行被跳过、`#genre#` 前没有频道时不产生空分组、m3u 的 group-title/tvg-id/tvg-logo/频道名提取、缺名字时的占位名、分组按首次出现排序、`extractEpgUrls` 的多地址拆分会去重。
+
+写用例时确认三条影响真实源的限制，本批只钉住不改：m3u 里只有 http(s) 地址会被收下（rtmp/rtsp 直接丢）；条目缺 `group-title` 时沿用上一条的分组而不是回到默认分组；EPG 地址只接受 http(s)，同目录相对路径被过滤。
+
+验证：架构检查 12 条、69 个 JVM 测试通过（新增 `LiveChannelParseTest` 15 条）。解析路径里的相对地址仍依赖 `Uri`，JVM 单测覆盖不到；订阅结构、XMLTV 节目单与 gzip 分支仍未覆盖。未装机，真实直播源未复验。

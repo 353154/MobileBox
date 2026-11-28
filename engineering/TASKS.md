@@ -21,7 +21,7 @@
 | D-10 | 待样本 | `TmdbMatcher.guessType` 的注释曾声称「副标题带集也算剧集」，实现只匹配关键词表 | 补集数判断会改变刮削类型，需真实订阅样本核对后再定；注释已按现状改写，不假装已支持 |
 | D-9 | 待确认（技术栈） | 删除唯一注入点后，`@HiltAndroidApp` 与 `@AndroidEntryPoint` 已不注入任何成员，Hilt/KSP 目前是纯开销 | 若确认移除，需同时去掉 Hilt 与 KSP 插件、依赖和注解，并验证 Debug/Release 启动；不确认就保持现状，不保留新的假注入点 |
 | D-8 | 待协议验证 | JVM 用例发现宽松 `SimpleDateFormat` 可能将带连字符的 EPG 时间匹配为紧凑格式 | B4 保持旧的格式顺序；用真实协议样本和 Android 验证后，单独决定是否严格匹配，避免误拒历史数据 |
-| T-1 | 部分覆盖 | 已有路由、时间、标题归一、刮削打分、偏好、缓存 TTL、采集源详情转线路的单测；订阅结构、直播 txt/m3u、EPG 解析与真机自动化仍无覆盖 | 后续按批次补订阅解析、直播与 EPG；`resolveRelativeUrl` 的相对路径分支依赖 `Uri`，需要仪器化测试或 Robolectric |
+| T-1 | 大部分覆盖 | 已有路由、时间、标题归一、刮削打分、偏好、缓存 TTL、采集源详情转线路、直播 txt/m3u 与 EPG 地址提取的单测；订阅结构、XMLTV 节目单与真机自动化仍无覆盖 | 后续补订阅解析（`tryParseMultiWarehouse` 等私有函数需先定可测入口）与 XMLTV/gzip 分支；`resolveRelativeUrl` 的相对路径分支依赖 `Uri`，需要仪器化测试或 Robolectric |
 | T-2 | 已接入 | CI 工作流已声明架构检查、JVM 测试与 release 构建 | 本次不推送；远程 CI 尚未运行 |
 | T-3 | 待评估 | Gradle 文本规则只能发现特定写法 | 如果规则出现误报或需约束依赖图，再考虑 AST / Lint；先不加整套格式治理工具 |
 | T-4 | 已接入 | `:app` 打开 `allWarningsAsErrors`（B18），Debug、单测与 Release 三个 Kotlin 编译任务全量重编译通过；反例（未使用局部变量）立即失败 | 若依赖升级带来成片新告警，逐个修或定点 `@Suppress` 并写明原因；不要整体关掉开关 |
