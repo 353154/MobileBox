@@ -119,20 +119,14 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.input.pointer.pointerInput
 import com.damon.mobilebox.data.tmdb.TmdbPerson
 import com.damon.mobilebox.ui.theme.MotionTokens
+import com.damon.mobilebox.ui.theme.PosterInk
+import com.damon.mobilebox.ui.theme.PosterTextColors
 
 private val HeroScrim = Color(0xFF080B12)
-// B 层统一字色：整屏会随滚动变白，深色文字才可读；不跟随 MaterialTheme 的灰阶/主题蓝
-private val BTextPrimary = Color(0xFF111418)
-private val BTextSecondary = Color(0xFF5A616B)
-// 深色主题下整屏遮罩是把海报压暗（surface 近黑），字色终点必须反过来变成浅色，
-// 否则滚上去就是「黑底黑字」。
-private val BTextPrimaryDark = Color(0xFFEDF1F7)
-private val BTextSecondaryDark = Color(0xFFA9B2C0)
-/** B 层动态字色：首屏压在深色海报上为白，随整屏变白平滑过渡到近黑 */
-@Immutable
-data class BTextColors(val primary: Color, val secondary: Color)
 // 用 compositionLocalOf 而不是 staticCompositionLocalOf：字色阈值切换时只重组真正读取它的节点。
-val LocalBTextColors = compositionLocalOf { BTextColors(BTextPrimary, BTextSecondary) }
+val LocalBTextColors = compositionLocalOf {
+    PosterTextColors(PosterInk.Primary, PosterInk.Secondary)
+}
 
 /**
  * 法则 1（状态读取延迟化）：将高频滚动进度驱动的文字颜色插值延迟到 Draw 阶段执行。
@@ -595,13 +589,13 @@ fun MovieDetailScreen(
     // 字色终点必须跟着遮罩走，否则深色模式下会滚成黑底黑字。
     val screenSurface = MaterialTheme.colorScheme.surface
     val lightVeil = screenSurface.luminance() > 0.5f
-    val veilPrimary = if (lightVeil) BTextPrimary else BTextPrimaryDark
-    val veilSecondary = if (lightVeil) BTextSecondary else BTextSecondaryDark
+    val veilPrimary = if (lightVeil) PosterInk.Primary else PosterInk.PrimaryDark
+    val veilSecondary = if (lightVeil) PosterInk.Secondary else PosterInk.SecondaryDark
 
     // 条带偏亮时起手就用深色字；否则维持白字，随白遮罩一起过渡到近黑
-    val heroTextStart = if (posterTone.prefersDarkText) BTextPrimary else Color.White
+    val heroTextStart = if (posterTone.prefersDarkText) PosterInk.Primary else Color.White
     val heroSubTextStart =
-        if (posterTone.prefersDarkText) BTextSecondary else Color.White.copy(alpha = 0.92f)
+        if (posterTone.prefersDarkText) PosterInk.Secondary else Color.White.copy(alpha = 0.92f)
 
     // ---- 交错式入场编排（Staggered Entrance）----
     // 海报由 sharedBounds 在 280ms 内从列表位置飞入放大；B 层文字不能等海报定格才出现，
@@ -1145,21 +1139,21 @@ fun MovieDetailScreen(
                     val playingNow = playTarget != null
                     val heroPrimaryColorProvider: () -> Color = remember(playingNow, heroTextStart, veilPrimary) {
                         {
-                            if (playingNow) BTextPrimaryDark
+                            if (playingNow) PosterInk.PrimaryDark
                             else lerp(heroTextStart, veilPrimary, veilProgressState.value)
                         }
                     }
                     val heroSecondaryColorProvider: () -> Color = remember(playingNow, heroSubTextStart, veilSecondary) {
                         {
-                            if (playingNow) BTextSecondaryDark
+                            if (playingNow) PosterInk.SecondaryDark
                             else lerp(heroSubTextStart, veilSecondary, veilProgressState.value)
                         }
                     }
                     val bColors = remember(playingNow, isVeilDominant, heroTextStart, heroSubTextStart, veilPrimary, veilSecondary) {
                         when {
-                            playingNow -> BTextColors(BTextPrimaryDark, BTextSecondaryDark)
-                            isVeilDominant -> BTextColors(veilPrimary, veilSecondary)
-                            else -> BTextColors(heroTextStart, heroSubTextStart)
+                            playingNow -> PosterTextColors(PosterInk.PrimaryDark, PosterInk.SecondaryDark)
+                            isVeilDominant -> PosterTextColors(veilPrimary, veilSecondary)
+                            else -> PosterTextColors(heroTextStart, heroSubTextStart)
                         }
                     }
                     CompositionLocalProvider(LocalBTextColors provides bColors) {
@@ -1385,7 +1379,7 @@ fun MovieDetailScreen(
                                                 // 容器是固定的浅灰，与主题无关；文字必须固定用近黑，
                                                 // 不能跟着 B 层动态字色走（深色主题下会变成白字压浅灰）。
                                                 containerColor = Color(0xFFE4E7EE),
-                                                contentColor = BTextPrimary
+                                                contentColor = PosterInk.Primary
                                             ),
                                             modifier = Modifier
                                                 .weight(1f)
@@ -1394,7 +1388,7 @@ fun MovieDetailScreen(
                                             Icon(
                                                 Icons.Default.PlayArrow,
                                                 contentDescription = null,
-                                                tint = BTextPrimary
+                                                tint = PosterInk.Primary
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
@@ -1404,7 +1398,7 @@ fun MovieDetailScreen(
                                                 }",
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                color = BTextPrimary
+                                                color = PosterInk.Primary
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(12.dp))
@@ -1774,7 +1768,7 @@ private fun FavoriteToggle(contained: Boolean, isFavorite: Boolean, onClick: () 
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (isFavorite) MaterialTheme.colorScheme.primary else BTextPrimary,
+                tint = if (isFavorite) MaterialTheme.colorScheme.primary else PosterInk.Primary,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -2596,7 +2590,7 @@ private fun CastRow(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             // 头像底是固定的浅莫兰迪色，字必须固定近黑，不能跟 B 层动态字色走
-                            color = BTextPrimary
+                            color = PosterInk.Primary
                         )
                     }
                     // 预查 TMDB 的那几百毫秒给一个明确反馈，避免用户以为没点上。

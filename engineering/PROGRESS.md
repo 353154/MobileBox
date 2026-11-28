@@ -69,3 +69,9 @@
 `TvBoxConfig` 声明了 `parses` 与 `rules`，对应两个 DTO 只被这份声明引用，仓库和解析器都不读取。Gson 会忽略未声明字段，删掉后订阅结构解析行为不变。
 
 验证：12 条架构检查、33 个 JVM 测试通过（Debug 编译通过）。未用真实订阅复验解析，未装机。
+
+## B14 · 海报字色与动态字色类型归一
+
+详情页与首页轮播各自定义了一组同值字色（`BTextPrimary` 与 `InkPrimary` 等，浅深各两档），又各自声明了一个只有 `primary/secondary` 的 data class。现合并为 `ui/theme/PosterInk` 与 `PosterTextColors`，数值与 CompositionLocal 默认值逐一保持。页面各自的遮罩与底色（`HeroScrim`、`HomeBaseColor`、`HomeScrim`）数值和用途不同，没有并入。
+
+验证：12 条架构检查、33 个 JVM 测试通过。未装机，浅深两套观感未用截图复核。

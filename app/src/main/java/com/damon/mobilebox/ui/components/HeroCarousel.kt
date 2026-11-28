@@ -22,7 +22,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -54,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.damon.mobilebox.data.tmdb.TmdbMeta
+import com.damon.mobilebox.ui.theme.PosterInk
+import com.damon.mobilebox.ui.theme.PosterTextColors
 import kotlin.math.abs
 
 /**
@@ -64,16 +65,7 @@ import kotlin.math.abs
  */
 val HomeBaseColor = Color(0xFF0B0E13)
 
-// B 层字色终点：浅色主题整屏会变白，字要变近黑；深色主题整屏压暗，字要变近白。
-// 与详情页取同一组值，两页滚上去的观感才是一套东西。
-private val InkPrimary = Color(0xFF111418)
-private val InkSecondary = Color(0xFF5A616B)
-private val InkPrimaryDark = Color(0xFFEDF1F7)
-private val InkSecondaryDark = Color(0xFFA9B2C0)
-
-/** 首页 B 层一组动态字色。 */
-@Immutable
-data class HomeTextColors(val primary: Color, val secondary: Color)
+// B 层字色终点与详情页共用一套：两页滚上去的观感必须一致。
 
 /**
  * 按遮罩进度插值出 B 层字色。
@@ -81,13 +73,13 @@ data class HomeTextColors(val primary: Color, val secondary: Color)
  * 起手是压在海报 / 模糊图上的白字，随整屏遮罩一起过渡到主题字色 ——
  * 少了这一步，滚到白底上就是「白底白字」。
  */
-fun homeTextColors(progress: Float, lightSurface: Boolean): HomeTextColors {
+fun homeTextColors(progress: Float, lightSurface: Boolean): PosterTextColors {
     val p = progress.coerceIn(0f, 1f)
-    return HomeTextColors(
-        primary = lerp(Color.White, if (lightSurface) InkPrimary else InkPrimaryDark, p),
+    return PosterTextColors(
+        primary = lerp(Color.White, if (lightSurface) PosterInk.Primary else PosterInk.PrimaryDark, p),
         secondary = lerp(
             Color.White.copy(alpha = 0.88f),
-            if (lightSurface) InkSecondary else InkSecondaryDark,
+            if (lightSurface) PosterInk.Secondary else PosterInk.SecondaryDark,
             p
         )
     )

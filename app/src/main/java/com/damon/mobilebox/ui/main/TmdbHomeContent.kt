@@ -115,7 +115,6 @@ import com.damon.mobilebox.ui.components.HeroHeadline
 import com.damon.mobilebox.ui.components.HeroPosterPager
 import com.damon.mobilebox.ui.components.HomeBaseColor
 import com.damon.mobilebox.ui.components.HomeScrim
-import com.damon.mobilebox.ui.components.HomeTextColors
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.PosterPlaceholder
 import com.damon.mobilebox.ui.components.StandardPullToRefreshBox
@@ -123,6 +122,7 @@ import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.homeTextColors
 import com.damon.mobilebox.ui.components.posterParallax3D
 import com.damon.mobilebox.ui.theme.MotionTokens
+import com.damon.mobilebox.ui.theme.PosterTextColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -915,7 +915,7 @@ private fun HomeRowSection(
 @Composable
 private fun PosterTile(
     entry: TmdbMeta,
-    colors: HomeTextColors,
+    colors: PosterTextColors,
     onClick: (TmdbMeta) -> Unit
 ) {
     val width = 112.dp
@@ -984,7 +984,7 @@ private fun formatYearGenres(entry: TmdbMeta): String {
 @Composable
 private fun WeeklyTrendRowSection(
     items: List<TmdbMeta>,
-    colors: HomeTextColors,
+    colors: PosterTextColors,
     onEntryClick: (TmdbMeta) -> Unit,
     onOpenMore: () -> Unit
 ) {
@@ -1258,7 +1258,7 @@ private fun TopicCollectionCard(
 @Composable
 private fun PopularPeopleRowSection(
     people: List<TmdbPerson>,
-    colors: HomeTextColors,
+    colors: PosterTextColors,
     onPersonClick: (personId: Int, personName: String) -> Unit,
     onOpenMore: () -> Unit
 ) {
@@ -1374,7 +1374,7 @@ private val GENRE_BROWSE_LIST = listOf(
 private fun GenreBrowseRowSection(
     homePool: List<TmdbMeta>,
     activeLangKey: String,
-    colors: HomeTextColors,
+    colors: PosterTextColors,
     lightSurface: Boolean,
     onOpenGenre: (genreId: Int, genreName: String) -> Unit
 ) {
