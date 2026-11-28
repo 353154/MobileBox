@@ -1056,12 +1056,13 @@ fun ModernSettingsScreen(
                     )
 
                     val tmdbLang = playPrefs.tmdbLanguage
-                    val resolvedLangLabel = remember(tmdbLang) { tmdbLang.resolve().label }
+                    val resolvedRegion = remember(tmdbLang) { tmdbLang.resolve().settingsTitle }
                     SettingRowItem(
                         icon = Icons.Default.Language,
-                        title = "TMDB 数据来源语言",
+                        title = "TMDB 数据来源地区",
+                        // 显示的是地区（D-12）：默认跟随系统，副标题把当前生效的地区说清楚
                         subtitle = if (tmdbLang == TmdbRegionFilter.FOLLOW) {
-                            "跟随系统语言 (当前: $resolvedLangLabel)"
+                            "跟随系统 (当前: $resolvedRegion)"
                         } else {
                             "当前: ${tmdbLang.settingsTitle}"
                         },
@@ -1590,7 +1591,7 @@ fun ModernSettingsScreen(
     if (showTmdbLangDialog) {
         StandardDialog(onDismissRequest = { showTmdbLangDialog = false }) {
             Text(
-                text = "TMDB 数据来源语言",
+                text = "TMDB 数据来源地区",
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
@@ -1617,7 +1618,7 @@ fun ModernSettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = if (langOpt == TmdbRegionFilter.FOLLOW) {
-                                "${langOpt.settingsTitle} (${langOpt.resolve().label})"
+                                "${langOpt.settingsTitle} (当前: ${langOpt.resolve().settingsTitle})"
                             } else {
                                 langOpt.settingsTitle
                             },
