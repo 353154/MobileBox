@@ -66,6 +66,13 @@ data class TvBoxSite(
             return a.endsWith(".m3u") || a.endsWith(".m3u8") ||
                 a.contains("/live.txt") || a.contains("live.m3u")
         }
+
+    /**
+     * 能否拿它发检索请求：订阅未禁用搜索，且 api 是可直接请求的 HTTP(S) 地址。
+     * 跨站聚合、追剧反查和站点数统计都以此为准，不要再各自拼判据。
+     */
+    val canSearch: Boolean
+        get() = searchable != 0 && api.startsWith("http", ignoreCase = true)
 }
 
 data class TvBoxLive(

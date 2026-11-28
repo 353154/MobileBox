@@ -181,7 +181,7 @@ fun SearchScreen(
     val currentSites by TvBoxRepository.currentSites.collectAsState()
     val selectedSite by TvBoxRepository.selectedSite.collectAsState()
     val searchableSiteCount = remember(currentSites) {
-        currentSites.count { it.searchable != 0 && it.api.startsWith("http", ignoreCase = true) }
+        currentSites.count { it.canSearch }
     }
     val playPrefs by PlaybackSettings.prefsFlow.collectAsState()
     val tmdbConfigured = remember(playPrefs.customTmdbKey) {

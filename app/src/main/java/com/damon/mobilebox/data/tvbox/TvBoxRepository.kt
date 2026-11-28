@@ -523,9 +523,7 @@ object TvBoxRepository {
                 noSourceConfigured = true
             )
         }
-        val sites = _currentSites.value.filter {
-            it.searchable != 0 && it.api.startsWith("http", ignoreCase = true)
-        }
+        val sites = _currentSites.value.filter { it.canSearch }
         if (sites.isEmpty()) {
             return@withContext TvBoxSearchOutcome.Unavailable(
                 reason = "配置数据源不可用：当前订阅源中没有支持搜索的站点，请更换订阅源或切换至 TMDB 搜索",
@@ -604,7 +602,7 @@ object TvBoxRepository {
         val word = keyword.trim()
         if (word.isEmpty()) return@withContext emptyList()
         val sites = _currentSites.value.filter {
-            it.searchable != 0 && it.api.startsWith("http", ignoreCase = true) && it.key != excludeSiteKey
+            it.canSearch && it.key != excludeSiteKey
         }
         if (sites.isEmpty()) return@withContext emptyList()
 

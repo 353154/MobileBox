@@ -48,8 +48,7 @@ object TmdbSourceFinder {
         val allSites = TvBoxRepository.currentSites.value
         val preferredSite = if (preferredSourceHint.isNotBlank()) {
             allSites.firstOrNull { site ->
-                site.name.isNotBlank() && preferredSourceHint.contains(site.name) &&
-                    site.api.startsWith("http", ignoreCase = true)
+                site.name.isNotBlank() && preferredSourceHint.contains(site.name) && site.canSearch
             }
         } else null
 
