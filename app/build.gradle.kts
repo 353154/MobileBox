@@ -154,7 +154,10 @@ val archRules = listOf(
         requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/settings/.*""")),
     ArchitectureRule("kt", Regex("""\bcom\.damon\.mobilebox\.data\.tmdb\b"""),
         "观影数据不依赖 TMDB 包，片名归一用 core/text（R14）",
-        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/watch/.*"""))
+        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/watch/.*""")),
+    ArchitectureRule("kt", Regex("""\bcom\.damon\.mobilebox\.data\.tvbox\b"""),
+        "TMDB 元数据层不依赖采集源包，找源编排放 data/source（R15）",
+        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/tmdb/.*"""))
 )
 
 val verifyArchitecture by tasks.registering {

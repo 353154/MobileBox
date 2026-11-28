@@ -1,9 +1,10 @@
-package com.damon.mobilebox.data.tmdb
+package com.damon.mobilebox.data.source
 
+import com.damon.mobilebox.core.model.VideoDetailData
 import com.damon.mobilebox.core.text.TitleNormalizer
+import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tvbox.TvBoxParser
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
-import com.damon.mobilebox.core.model.VideoDetailData
 import kotlin.math.abs
 
 /**
@@ -13,8 +14,10 @@ import kotlin.math.abs
  * 想播就必须拿中文片名回源站搜一次 —— 搜到的是源站的 VideoDetailData（带 routes），
  * 详情页再拿它当"播放底座"，展示层用 TMDB 的文案与图。
  *
+ * 它同时依赖 TMDB 条目和订阅源，所以放在 `data/source`：元数据层不必反过来认识采集源。
+ *
  * 匹配必须严：源站搜索对长片名是模糊匹配，`maxByOrNull` 随便挑一条会把《流浪地球2》
- * 的线路挂到《流浪地球》上，用户点开就发现放错片。所以沿用 [TmdbMatcher] 那套硬底线：
+ * 的线路挂到《流浪地球》上，用户点开就发现放错片。所以沿用刮削那套硬底线：
  * **标题必须完全相同或包含**，模糊命中直接丢弃；同分时选集数多的（信息更全）。
  */
 object TmdbSourceFinder {

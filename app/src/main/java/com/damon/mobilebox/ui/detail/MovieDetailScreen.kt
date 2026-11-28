@@ -89,7 +89,7 @@ import com.damon.mobilebox.data.tmdb.TmdbEpisodeInfo
 import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tmdb.TmdbRelatedWork
 import com.damon.mobilebox.data.tmdb.TmdbRepository
-import com.damon.mobilebox.data.tmdb.TmdbSourceFinder
+import com.damon.mobilebox.data.source.TmdbSourceFinder
 import com.damon.mobilebox.data.tmdb.TmdbVideo
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.watch.FavoriteItem

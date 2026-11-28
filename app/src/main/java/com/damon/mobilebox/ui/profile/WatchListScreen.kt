@@ -67,7 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.damon.mobilebox.data.tmdb.TmdbCache
-import com.damon.mobilebox.data.tmdb.TmdbSourceFinder
+import com.damon.mobilebox.data.source.TmdbSourceFinder
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.watch.FavoriteItem
 import com.damon.mobilebox.core.format.TimeFormat
