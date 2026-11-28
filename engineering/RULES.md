@@ -28,8 +28,10 @@
 JVM 单测跑在电脑上，碰不到 `android.util.Xml`、`Uri`、DataStore 和真实触摸；这些只能用仪器化测试补。命令：
 
 ```
-./gradlew :app:connectedDebugAndroidTest    # 需要插着设备；8 个用例实测 1–2 分钟
+./gradlew :app:connectedDebugAndroidTest    # 需要插着设备；21 个用例实测 40 秒–2 分钟
 ```
+
+只跑某一类：`-Pandroid.testInstrumentationRunnerArguments.class=<类的全名>`。
 
 CI 不跑这一层（runner 上没有设备），它是本地回归工具，不是发布闸门。
 
@@ -40,9 +42,12 @@ CI 不跑这一层（runner 上没有设备），它是本地回归工具，不�
 3. **断言结构，不断言数据。** 网络内容随时会变；这里守的是「点了之后界面还在、导航没坏」。
 4. **懒加载列表里的行要先滚到再断言。** 设置页是 `LazyColumn`，没滚到的行不在合成树里，无障碍树也找不到，直接 `findObject` 拿到 null。
 
-两条硬要求，「忘了就出事故」的那种：
+五条硬要求，「忘了就出事故」的那种：
 
-- **一台手机只留一条 adb 通道。** 手机同时开着 USB 与无线调试时，`adb devices` 会列出两条同序列号的 transport，AGP 会把它当成两台设备轮流跑，表现为「8 个用例很久跑不完」，或者跑到一半 USB 一抖动就整体失败（`DeviceException: No connected devices!`）。跑之前 `adb devices -l` 看一眼，重复的就 `adb disconnect <ip>:5555`；USB 不稳时反过来只留无线通道也能跑通。
+- **一台手机只留一条 adb 通道。** 手机同时开着 USB 与无线调试时，`adb devices` 会列出两条同序列号的 transport，AGP 会把它当成两台设备轮流跑，表现为「整批用例很久跑不完」，或者跑到一半 USB 一抖动就整体失败（`DeviceException: No connected devices!`）。跑之前 `adb devices -l` 看一眼，重复的就 `adb disconnect <ip>:5555`；USB 不稳时反过来只留无线通道也能跑通。
 - **不许让测试卸载应用。** `connectedAndroidTest` 默认在结束时把 app 与 test 两个 APK 一起卸载，连 `/data/data` 一起删——真机上就是订阅、观看历史、追剧全部归零。`gradle.properties` 里的 `android.injected.androidTest.leaveApksInstalledAfterRun=true` 就是防这个的，不要删。
+- **跑之前先杀掉屏幕抓取工具的 `app_process`。** 用 mobile-mcp 之类工具驱动过手机之后，`adb shell ps -A | grep app_process` 会看到一个 shell 名下的常驻进程，它占着 UiAutomation。此时跑仪器化会得到 `UiAutomationService ... already registered!`，随后整批用例报 `UiAutomation not connected` —— 看着像应用崩了，其实是连接被别人占着。跑之前 `adb shell kill <pid>` 即可（工具下次用时会自己重启）。
+- **屏幕必须是亮的。** 屏幕熄灭时无障碍树整棵为空，任何 `Until.hasObject` 都只会耗到超时。用例自己 `wakeUp()`，不要依赖「跑之前手机正好是亮的」。
+- **不要假设「启动即外壳」。** 应用会恢复上次所在的页面，详情页/播放器/搜索页都没有底部导航。冒烟用例要先给外壳一点时间，没出现就一路 BACK 退回去。
 
 新增仪器化用例时，优先补 JVM 覆盖不到的分支（Android API 依赖、跨页面导航），不要把纯逻辑搬到这里——那类东西用 `src/test` 更快、还能进 CI。

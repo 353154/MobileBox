@@ -294,17 +294,145 @@ B28 搬走的是「数据口径」，这一批搬「绘制编排」。详情页�
 
 未做：这一部片子的两条线路都指向预告片且都失败，没有验到「接力成功继续播放」的正例；接力成功路径由 10 个纯逻辑用例覆盖。
 
-## 本轮收敛状态（B16–B31）
+## B32 · A-3 第四步：直播切线与守护判定出 Composable
 
-无人值守能做完的部分到此为止：死代码与死接口清完，编译器告警变成构建失败，已收敛的色值有了规则兜底，纯逻辑的 JVM 基线覆盖到采集源详情转线路与直播源解析，JVM 测不到的那部分（`android.util.Xml`、gzip、真实触摸）由 B27 的 8 个仪器化用例兜住；D-11 的续集合并已按决定修正（B23）；真机验收把 A-1、A-2、A-4、D-1、D-3、D-6、D-11 走完（B24），补上 TMDB 凭据后首页、TMDB 搜索、详情找源、人物页、首页快照也逐一验过（B25），并由此修掉了采集源的 User-Agent（B24）。再往下每一项都需要工程之外的信息或验收：
+`MobileVideoPlayer` 里那个 `while (true) + delay(400)` 的守护循环把三件事混在一起：备用源怎么排、
+切到哪一条、这一拍要不要切。三件都是纯判定，却只能靠真机等 9 秒 / 12 秒才看得到。
+
+搬进 `ui/player/LiveRouteGuard.kt`：`orderedSources`（当前源在前、去重、上次播通的线路若仍属于
+本频道则提第一位）、`nextIndex`（到末尾返回 null，不回绕）、`decide`（Keep / Switch(原因) / Stop）。
+阈值不在规则里，由调用方按 `GuardConfig` 传入 —— 它们是可调参数，不是规则本身。
+
+`LiveRouteGuardTest` 10 条用例钉住边界（8_999/9_000、12_999/13_000、换台后记忆失效、末尾不回绕、
+错误面板已弹后不再重复切），这些条件之前一条都没被覆盖。
+
+验证：120 个 JVM 用例通过，`verifyArchitecture` 13 条通过，Debug 构建通过。未单独在真机等满
+起播超时与卡顿超时去观测切台（两部片的线路都指向预告片且都失败）。
+
+## B33 · A-3 第五步：设置整页搬出主页壳
+
+`AnimatedMainScreen` 2409 行装两类东西：主页壳（底部导航、页面切换、共享转场宿主）和一整页设置
+界面（920 行、7 个 composable）。设置页的改动与壳的改动互不相关，却共用同一个文件。
+
+新增 `ui/settings/SettingsScreen.kt`（985 行），原样搬入 `ModernSettingsScreen`、
+`SettingLeadingIcon`、`SettingSectionHeader`、`SettingRowItem`、`AboutAppDialog`。两个 TMDB 凭据
+弹窗留在 `ui/main`：主页与搜索页也在用，跟着搬会让 `ui/settings` 反过来被主页依赖。
+
+`AnimatedMainScreen` 2409 → 1497 行。行为无变化，纯搬迁。
+
+验证：Debug 构建通过、120 个 JVM 用例通过、`verifyArchitecture` 通过；真机（CPH2723 / API 37）
+设置页七行全部渲染，「TMDB 数据来源地区 当前: 台湾」、主题/播放设置分组与底部导航都在。
+
+## B34 · A-1 收尾：路由查询值被二次解码、路径段不编码
+
+两条都是「点进去参数被改掉」。修之前先弄清框架到底怎么解，结论推翻了流传的写法：
+
+- 反编译 `navigation-common-2.7.7` 看到 `getMatchingPathArguments` 对正则捕获组调用 `Uri.decode`，
+  匹配用的是原始串 `uri.toString()`；
+- 再写 7 条真机用例把行为钉死，实测**查询值与路径段都只做 percent-decode，`+` 不会被还原成空格**。
+
+于是两个缺陷的修法都变了：
+
+1. **查询值被解了两次**：`NavArgs.decodedArg` 又调了一次 `URLDecoder`，「流浪地球+番外」变成
+   「流浪地球 番外」。含空格的标题没事（空格→空格幂等），所以一直没暴露 —— `RoutesTest` 里
+   `decode(encode(x))` 只验证了应用层自洽，恰好绕开框架那次。
+2. **路径段根本没编码**：id 带 `/` 时整条 route 匹配不上，带 `#` 时把后面 title/poster 整段吃掉。
+
+但只删多余解码会把空格变成 `+`（因为 `URLEncoder` 表单编码用 `+` 表示空格，而框架不认）。
+所以 `Routes` 只留一个 `encode`，空格编成 `%20`，查询值与路径段共用；`decode` 整个删掉。
+`NavArgs` 的四个 `from(entry)` 改成 `fromArguments(Bundle?)`，读取逻辑少了 entry 这层包装，
+真机用例可以直接喂 `matchingArgs`；`resume`/`ep` 负数归零。
+
+真机实测还发现 `NavDestination.matchDeepLink(NavDeepLinkRequest)` 对 scheme-less 路由返回 null，
+必须用 String 重载（`NavController.navigate(route: String)` 用的正是它）。
+
+验证：127 个 JVM 用例通过（`RoutesTest` 14 条），21 个真机用例通过（新增 7 条：`+`/`%`/空格/`&`/`#`/
+emoji 标题、含 `/` 的 movieId 仍能匹配、`resume`/`ep` 类型与负数归零、直接核对框架填进 Bundle 的值），
+`verifyArchitecture` 通过。
+
+## B35 · B25：编排动画窗口内按 BACK 被静默丢弃
+
+`exitPlayback()` 第一行 `if (morphBusy || playTarget == null) return`，而 `BackHandler` 是
+「播放中先退出播放，否则退页面」。起播窗口约 740ms、退出窗口约 660ms，这期间按 BACK 会走
+`exitPlayback()` 然后立刻 return —— 按键被吃掉、界面毫无反应。同一函数还被播放器控制条的返回
+按钮复用。改成记下意图（`backPending`），在 `morphBusy` 落回 false 的那一帧补执行。
+
+这同时补上了 `exitPlayback` 注释里写下却从未被保证的不变量：动画期间不许 pop，
+否则共享转场起止 bounds 对不上。
+
+**范围说明**：这是唯一能证实的吞键路径。B25 原始的「人物页 → 详情页 → BACK 无反应」仍无法归因
+（代码里不存在第二处能吞 BACK 的注册者，NavController 回调恒 enabled），不假装已复现。
+
+## B36 · 外壳冒烟的两条环境假设
+
+B27 那版冒烟隐含「屏幕是亮的」与「启动即外壳」。真机跑起来两条都不成立：屏幕熄灭时无障碍树整棵
+为空，`Until.hasObject` 永远等不到；应用会恢复上次所在的页面，停在直播播放页时同样报「外壳没出现」。
+
+`@Before` 改成先 `wakeUp()`，再给外壳一点时间，没出来就一路 BACK 退回外壳，退不回去才算失败。
+唤醒后用固定短等待而不是 `waitForIdle`（首页常驻无限动画）。
+
+## B37 · A-3 第六步：搜索页拆成 11 个文件
+
+`SearchScreen.kt` 1806 → 512 行，只留页面本体（十几个状态、三处 `LaunchedEffect`、
+`executeSearch`/`switchMode`、`when` 分支、Key 弹窗）。其余拆成 `SearchInputBar`、
+`SearchSourceSelector`、`SearchFilterBar`、`SearchFilterRules`、`SearchSessionState`、
+`SearchPlaceholderStates`、`SearchSkeletonGrid`、`RecentSearches`、`TmdbSearchResults`、
+`SourceSearchResults`。
+
+刻意没做：状态与副作用全留页面（搬走要引入 ViewModel 层）；三个「居中提示」不合并（字号、底色、
+按钮数量都不同）；TMDB 结果卡与采集源结果卡不合并（A-2 已有定案）。
+
+顺带清掉拆分后才暴露的死代码：三个没用的 import、失效的 `TmdbPerson` import、不再使用的
+`isLight`，以及早已没有调用点的 `ServiceWarningBanner`。
+
+## B38 · A-3 第七步：TMDB 仓库拆成 12 个文件
+
+`TmdbRepository.kt` 1737 → 203 行，只剩门面（init / hasBuiltInKey / isServiceAvailable /
+onApiKeyChanged + 26 个委托 + 嵌套结果类型），9 个 UI 文件 35 处调用点一行未改。拆出
+`TmdbTransport`、`TmdbRegionParams`、`TmdbMetaIndex`、`TmdbListFeed`、`TmdbHomeRows`、
+`TmdbBrowse`、`TmdbSearch`、`TmdbPeople`、`TmdbDetailMeta`、`TmdbDetailExtras`、`TmdbLogos`。
+
+刻意没做：不新建 interface/DI/事件总线；四份 `TmdbSearchItem → TmdbMeta` 映射不合并
+（必需字段各不相同，合并会改行为）。
+
+拆分中发现、只记录未修的五个问题进了任务池（`trending` 缓存不含 `limit`、全失败时丢旧缓存、
+`rowCache` 无淘汰、`searchPeople` 缺 `"Production"` 分支、`TmdbCache` 磁盘键不含语言）。
+
+## B39 · A-5：浅色分组页底色与浅底字色收敛
+
+A-5 剩下的 `0xFFF2F2F7` / `0xFF1F2328` 逐处看过用途后只并同语义的三组：新增
+`LightGroupedPageBackground`（设置页与观影列表的整页灰底）、人物页白底圆钮的图标改用
+`PosterInk.Primary`、首页三处分区标题改用 `PosterInk.Primary`/`PrimaryDark`。
+
+刻意不并：搜索框的控件填充（同数值但压在内容上）、`PosterPlaceholder` 的骨架渐变顶色
+（2026-11-08 定案的骨架色板）。因此 `0xFFF2F2F7` 不进 R16 —— 骨架色板用的就是同一数值，进规则
+只会误报。
+
+## 本轮收敛状态（B16–B39）
+
+A-3 的四处拆分（详情页、播放器、主页容器、搜索页、TMDB 仓库）全部落地：详情页 2830 → 1497 行、
+播放器拆出直播守卫、主页壳 2409 → 1497 行、搜索页 1806 → 512 行、TMDB 仓库 1737 → 203 行。
+每一处都把「可判定的规则」抽成纯函数并配 JVM 用例（`DetailEnrichment` 14 条、
+`DetailPlaybackRules` 9 条、`LiveRouteGuard` 11 条、`TmdbSubscriptionParse` 10 条），
+剩下没抽的都是副作用或产品口径，抽出来只会变成新层。
+
+测试网从 8 个仪器化用例扩到 21 个、JVM 用例从 76 条扩到 127 条；这张网当场挣回了自己：
+`RouteDecodingInstrumentedTest` 推翻了「查询值里 `+` 会被还原成空格」这个错误前提（B34/B39），
+外壳冒烟暴露了 `ServiceWarningBanner` 这类死代码与三条环境假设（B36）。
+
+再往下每一项都需要工程之外的信息或验收：
 
 | 剩余项 | 卡在哪 |
 | :--- | :--- |
 | TMDB 双线路切换 | 需要人为把主线路打挂才能观测冷却与切换，本轮未做 |
-| 清订阅后搜索结果 | 未在真机执行：会删掉真机上的真实订阅且不可恢复 |
-| A-3 | 详情、播放器、主页容器、TMDB 仓库的职责拆分：B27 已备好真机测试网（外壳 4 个 + XMLTV 4 个），但详情页与播放器仍在网外 |
-| A-5 余项 | 浅色主题已用真机截图核对观感；剩余重复色是各页面的浅色主题底色/字色，逐处语义需人工确认，收益递减 |
-| D-2 | 缓存生命周期合并：要先证明各套键与失效条件同义，否则会改坏离线首帧 |
-| D-7 / D-10 | 需要真实订阅样本或产品口径（示例流回退、集数推断）；D-8 已在 B27 修复 |
+| A-3 余项 | 详情页里起播/退出的动画编排仍留在页面（是副作用不是规则，抽出来要新层）；本轮到此为止 |
+| D-2 | 缓存生命周期合并：要先证明各套键与失效条件同义，否则会改坏离线首帧。B38 又发现 `rowCache` 无淘汰与 `TmdbCache` 磁盘键不含语言 |
+| D-6 | 同 ID 不同站点这一路仍未单独验 |
+| D-7 / D-10 | 需要真实订阅样本或产品口径（示例流回退、集数推断） |
 | D-9 | 是否移除已无注入点的 Hilt/KSP，属于技术栈决定 |
-| T-1 余项 | 订阅结构解析的入口是网络函数，私有解析函数需先定可测边界；`resolveRelativeUrl` 的相对路径分支仍只能靠真机。XMLTV/gzip 与界面冒烟已由 B27 的仪器化用例补上 |
+| T-2 | CI 工作流已声明，本轮不推送，远程尚未运行 |
+| T-3 | Gradle 文本规则只能发现特定写法；出现误报或要约束依赖图时再上 AST / Lint |
+| B38 新发现 | `trending` 缓存不含 `limit`、全失败时丢旧缓存、`rowCache` 无淘汰、`searchPeople` 角色映射不一致、`TmdbCache` 磁盘键不含语言 —— 都只记录未改，见 TASKS.md |
+
+已在本轮关闭：A-1（B34）、A-5（B39）、D-1 清订阅路径（真机走完并原样恢复）、D-4（评估后不做）、
+D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
