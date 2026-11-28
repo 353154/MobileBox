@@ -1,5 +1,6 @@
 package com.damon.mobilebox.ui.navigation
 
+import android.os.Bundle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
@@ -9,6 +10,13 @@ import androidx.navigation.navArgument
  *
  * 与 [Routes]（纯字符串层）分开：这里依赖 Navigation 的类型系统，无法在 JVM 单测里跑，
  * 因此只放「声明」和「读参数」两件事，不含任何业务判断。
+ *
+ * ## 这里禁止解码（A-1）
+ *
+ * Navigation 写进 `arguments` Bundle 的值**已经是解码后的原文**：查询值由
+ * `Uri.getQueryParameters` 解一次（`+`→空格），路径段由 `Uri.decode` 解一次（`+` 保留）。
+ * 读取侧再调一次 `URLDecoder` 就是第二次解码，`+` 会被吞成空格 ——「流浪地球+番外」
+ * 显示成「流浪地球 番外」正是这么来的。所以 [Routes] 不再提供 decode，这里全部直读。
  */
 object NavArgs {
 
@@ -40,10 +48,14 @@ object NavArgs {
     val watchlist = listOf(navArgument("type") { type = NavType.StringType })
 }
 
-private fun NavBackStackEntry.stringArg(name: String): String =
-    arguments?.getString(name).orEmpty()
+// 读取一律以 Bundle 为入口而不是 NavBackStackEntry：Bundle 就是 Navigation 填好的那份数据，
+// 少了 entry 这层包装，整套读参数逻辑才能在真机用例里被直接验证（见 RouteDecodingInstrumentedTest）。
 
-private fun NavBackStackEntry.decodedArg(name: String): String = Routes.decode(stringArg(name))
+private fun Bundle?.stringArg(name: String): String = this?.getString(name).orEmpty()
+
+private fun Bundle?.longArg(name: String): Long = this?.getLong(name) ?: 0L
+
+private fun Bundle?.intArg(name: String): Int = this?.getInt(name) ?: 0
 
 /** 采集站详情页参数。 */
 data class DetailArgs(
@@ -54,12 +66,15 @@ data class DetailArgs(
     val resumeEpisodeId: Int
 ) {
     companion object {
-        fun from(entry: NavBackStackEntry) = DetailArgs(
-            movieId = entry.stringArg("movieId").trim(),
-            title = entry.decodedArg("title"),
-            poster = entry.decodedArg("poster"),
-            resumePositionMs = entry.arguments?.getLong("resume") ?: 0L,
-            resumeEpisodeId = entry.arguments?.getInt("ep") ?: 0
+        fun from(entry: NavBackStackEntry) = fromArguments(entry.arguments)
+
+        /** Navigation 填好的参数 Bundle → 类型化参数。真机用例直接喂 `matchingArgs`。 */
+        internal fun fromArguments(args: Bundle?) = DetailArgs(
+            movieId = args.stringArg("movieId").trim(),
+            title = args.stringArg("title"),
+            poster = args.stringArg("poster"),
+            resumePositionMs = args.longArg("resume"),
+            resumeEpisodeId = args.intArg("ep")
         )
     }
 }
@@ -67,11 +82,13 @@ data class DetailArgs(
 /** TMDB 详情页参数。 */
 data class TmdbDetailArgs(val mediaType: String, val tmdbId: Int, val title: String, val poster: String) {
     companion object {
-        fun from(entry: NavBackStackEntry) = TmdbDetailArgs(
-            mediaType = entry.stringArg("type"),
-            tmdbId = entry.arguments?.getInt("tmdbId") ?: 0,
-            title = entry.decodedArg("title"),
-            poster = entry.decodedArg("poster")
+        fun from(entry: NavBackStackEntry) = fromArguments(entry.arguments)
+
+        internal fun fromArguments(args: Bundle?) = TmdbDetailArgs(
+            mediaType = args.stringArg("type"),
+            tmdbId = args.intArg("tmdbId"),
+            title = args.stringArg("title"),
+            poster = args.stringArg("poster")
         )
     }
 }
@@ -79,9 +96,11 @@ data class TmdbDetailArgs(val mediaType: String, val tmdbId: Int, val title: Str
 /** 分区页参数。 */
 data class SectionArgs(val sectionKey: String, val title: String) {
     companion object {
-        fun from(entry: NavBackStackEntry) = SectionArgs(
-            sectionKey = entry.stringArg("sectionKey"),
-            title = entry.decodedArg("title")
+        fun from(entry: NavBackStackEntry) = fromArguments(entry.arguments)
+
+        internal fun fromArguments(args: Bundle?) = SectionArgs(
+            sectionKey = args.stringArg("sectionKey"),
+            title = args.stringArg("title")
         )
     }
 }
@@ -89,9 +108,11 @@ data class SectionArgs(val sectionKey: String, val title: String) {
 /** 演员时间轴页参数。 */
 data class PersonArgs(val personId: Int, val name: String) {
     companion object {
-        fun from(entry: NavBackStackEntry) = PersonArgs(
-            personId = entry.arguments?.getInt("personId") ?: 0,
-            name = entry.decodedArg("name")
+        fun from(entry: NavBackStackEntry) = fromArguments(entry.arguments)
+
+        internal fun fromArguments(args: Bundle?) = PersonArgs(
+            personId = args.intArg("personId"),
+            name = args.stringArg("name")
         )
     }
 }
@@ -99,6 +120,8 @@ data class PersonArgs(val personId: Int, val name: String) {
 /** 观影列表页参数：未知类型在调用点回退到 HISTORY。 */
 data class WatchlistArgs(val typeName: String) {
     companion object {
-        fun from(entry: NavBackStackEntry) = WatchlistArgs(entry.stringArg("type"))
+        fun from(entry: NavBackStackEntry) = fromArguments(entry.arguments)
+
+        internal fun fromArguments(args: Bundle?) = WatchlistArgs(args.stringArg("type"))
     }
 }

@@ -1,6 +1,5 @@
 package com.damon.mobilebox.ui.navigation
 
-import java.net.URLDecoder
 import java.net.URLEncoder
 
 /**
@@ -11,9 +10,26 @@ import java.net.URLEncoder
  * 在 `AppNavigation.kt` 里被手写了 6 遍。加一个路由参数要改十几处，且漏一处就静默丢参数。
  *
  * 分工：
- * - 本文件只管**字符串层**——模板、路径构造、编解码。刻意不依赖 Android/Navigation，
+ * - 本文件只管**字符串层**——模板、路径构造、编码。刻意不依赖 Android/Navigation，
  *   因此可以在 JVM 单测里直接验证（见 `RoutesTest`）。
  * - 参数声明与类型化读取在 [NavArgs]；NavHost 只与那两者打交道。
+ *
+ * ## 编解码契约（A-1，改动前请先读完）
+ *
+ * Navigation 在**填写参数 Bundle 时已经解码一次**，因此这里只编码、绝不提供 decode。
+ * 三条实测结论（`RouteDecodingInstrumentedTest` 在 CPH2723 / API 37 上钉住，不要凭印象改）：
+ * - 查询值与路径段都只做 **percent-decode**，`+` **不会被还原成空格** ——
+ *   所以空格必须编成 `%20`，不能用 `URLEncoder` 默认的 `+`；
+ * - 匹配用的是原始串 `uri.toString()`，所以路径段里的 `/` 必须编成 `%2F` 才能被
+ *   `{movieId}` 的 `[^/]+` 吃下，否则整条 route 匹配不上，含 `#` 时更会把后面整段吃掉；
+ * - 读取侧（[NavArgs]）**禁止再解码**。历史缺陷是读取侧多解了一次，把「流浪地球+番外」
+ *   显示成「流浪地球 番外」；那次多解恰好补上了 `+`→空格 这一步，所以含空格的标题
+ *   一直看着正常，去掉多解的同时必须把编码改成 `%20`，否则空格会开始显示成 `+`。
+ *
+ * 一句话：**编码一次（`%20` / `%2F`），解码交给框架，读取侧直读。**
+ *
+ * 另有一条禁令：不要从 `NavBackStackEntry.route` 反解参数 —— `NavType.StringType`
+ * 回写时用 `Uri.encode` 重新编码，里面的形态与这里构造的并不相同。
  *
  * 约束（RULES R10）：`navigate(` 的目标字符串只能来自本文件。
  */
@@ -56,22 +72,32 @@ object Routes {
         poster: String,
         resumeMs: Long = 0L,
         episodeId: Int = 0
-    ): String = "detail/${movieId.trim()}" +
-        "?title=${encode(title)}&poster=${encode(poster)}&resume=$resumeMs&ep=$episodeId"
+    ): String = "detail/${encode(movieId)}" +
+        "?title=${encode(title)}&poster=${encode(poster)}" +
+        "&resume=${resumeMs.coerceAtLeast(0L)}&ep=${episodeId.coerceAtLeast(0)}"
 
     fun tmdbDetail(mediaType: String, tmdbId: Int, title: String, poster: String): String =
-        "detail/tmdb/$mediaType/$tmdbId?title=${encode(title)}&poster=${encode(poster)}"
+        "detail/tmdb/${encode(mediaType)}/$tmdbId" +
+            "?title=${encode(title)}&poster=${encode(poster)}"
 
     fun tmdbSection(sectionKey: String, title: String): String =
-        "tmdb_section/$sectionKey?title=${encode(title)}"
+        "tmdb_section/${encode(sectionKey)}?title=${encode(title)}"
 
     fun person(personId: Int, name: String): String = "person/$personId?name=${encode(name)}"
 
     /** 入参直接用枚举名，避免 navigation 层依赖 UI 枚举类型。 */
-    fun watchlist(typeName: String): String = "watchlist/$typeName"
+    fun watchlist(typeName: String): String = "watchlist/${encode(typeName)}"
 
-    /** 查询参数编解码：失败时退回原文（原实现逐处 try/catch 的语义，集中在这里一次）。 */
-    fun encode(raw: String): String = runCatching { URLEncoder.encode(raw, "UTF-8") }.getOrDefault(raw)
-
-    fun decode(raw: String): String = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+    /**
+     * 查询值与路径段共用的编码：percent-encoding，空格编成 `%20`。
+     *
+     * `URLEncoder` 是**表单**编码，空格编成 `+`；而 Navigation 的解码只做 percent-decode，
+     * 不认 `+`（实测见文件头）。所以这里把 `+` 换回 `%20`。
+     * 路径段额外要求 `/`、`?`、`#` 不出现（它们是分隔符），percent-encoding 天然满足。
+     */
+    fun encode(raw: String): String {
+        val trimmed = raw.trim()
+        return runCatching { URLEncoder.encode(trimmed, "UTF-8").replace("+", "%20") }
+            .getOrDefault(trimmed)
+    }
 }
