@@ -708,9 +708,23 @@ fun MovieDetailScreen(
         }
     }
 
+    // 编排动画进行中按下的 BACK 不能直接丢：起播窗口约 740ms、退出窗口约 660ms，
+    // 这期间 exitPlayback()/startPlayback() 都会因为 morphBusy 提前 return，
+    // 用户看到的就是「连按返回没反应」。改成先记意图，等容器落定再补执行。
+    var backPending by remember { mutableStateOf(false) }
+
     BackHandler {
         // 播放中先退出原地播放（含 280ms 逆过程），不直接退页面
-        if (playTarget != null) exitPlayback() else onBack()
+        if (morphBusy) backPending = true else if (playTarget != null) exitPlayback() else onBack()
+    }
+
+    // 补执行挂起的那一次返回。放在页面顶层：morphBusy 落回 false 的那一帧一定经过这里，
+    // 因此 BACK 只在「容器还在动」时延后，不会被吞。
+    LaunchedEffect(morphBusy, backPending) {
+        if (!morphBusy && backPending) {
+            backPending = false
+            if (playTarget != null) exitPlayback() else onBack()
+        }
     }
 
     with(sharedTransitionScope) {
