@@ -2,13 +2,14 @@ package com.damon.mobilebox.data.tvbox
 
 import com.damon.mobilebox.core.format.DateParse
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.damon.mobilebox.BuildConfig
-import com.damon.mobilebox.ui.player.VideoDetailData
+import com.damon.mobilebox.core.model.VideoDetailData
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException
@@ -125,18 +126,7 @@ object TvBoxRepository {
     // 旧实现每次都重跑恢复逻辑 -> 覆盖 _selectedSite、重新拉片库 -> 数据源被重置 + 海报卡片抖动
     private val cacheInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    // 分类影片两级内存缓存池：Key 为 "${site.key}_${categoryId ?: "0"}"
-    private val categoryVodCache = java.util.concurrent.ConcurrentHashMap<String, List<VideoDetailData>>()
-
-    // 当前选中的分类影片列表 StateFlow (全局持久托管，页面回退 0ms 恢复，绝不丢状态)
-    private val _categoryVodList = MutableStateFlow<List<VideoDetailData>>(emptyList())
-    val categoryVodList: StateFlow<List<VideoDetailData>> = _categoryVodList.asStateFlow()
-
-    private val _isCategoryLoading = MutableStateFlow(false)
-    val isCategoryLoading: StateFlow<Boolean> = _isCategoryLoading.asStateFlow()
-
-    // 记录当前已加载的分类 Key
-    private var currentCategoryKey: String = ""
+    internal val categoryRows = CategoryRowCache(SystemClock::elapsedRealtime)
 
     /**
      * 加载并解析用户的 TVBox 订阅链接 (兼容单仓与多仓)
@@ -683,9 +673,6 @@ object TvBoxRepository {
             } catch (_: Exception) { }
         }
         _realCategories.value = emptyList()
-        categoryVodCache.clear()
-        _categoryVodList.value = emptyList()
-        currentCategoryKey = ""
         fetchRealVodData(site)
         fetchCategories(site)
     }
@@ -703,58 +690,6 @@ object TvBoxRepository {
             return Result.success(cats)
         }
         return Result.failure(result.exceptionOrNull() ?: Exception("获取分类失败"))
-    }
-
-    /**
-     * 加载分类影片列表 (带内存缓存穿透保护：缓存命中时 0ms 呈现，绝无二次刷新与闪烁)
-     */
-    suspend fun loadCategoryVods(
-        site: TvBoxSite,
-        categoryId: String? = null,
-        forceRefresh: Boolean = false
-    ): Result<List<VideoDetailData>> {
-        val cacheKey = "${site.key}_${categoryId ?: "0"}"
-        currentCategoryKey = cacheKey
-
-        // 1. 若非强制刷新且内存缓存已存在，直接立刻发射缓存，0 延迟无菊花
-        if (!forceRefresh) {
-            val cached = categoryVodCache[cacheKey]
-            if (cached != null) {
-                _categoryVodList.value = cached
-                _isCategoryLoading.value = false
-                return Result.success(cached)
-            }
-        }
-
-        // 2. 内存无缓存或强制刷新，发起网络拉取
-        _isCategoryLoading.value = true
-        return try {
-            val result = TvBoxParser.fetchMacCmsVodList(
-                api = site.api,
-                categoryId = categoryId,
-                page = 1
-            )
-            _isCategoryLoading.value = false
-            if (result.isSuccess) {
-                val response = result.getOrNull()
-                val rawVodList = response?.list ?: emptyList()
-                val convertedList = rawVodList.map { TvBoxParser.parseMacCmsVodToDetail(it, site.name) }
-                categoryVodCache[cacheKey] = convertedList
-                // 只有当前请求的 key 依然匹配时才更新流，防止并发乱序
-                if (currentCategoryKey == cacheKey) {
-                    _categoryVodList.value = convertedList
-                }
-                Result.success(convertedList)
-            } else {
-                Result.failure(result.exceptionOrNull() ?: Exception("拉取分类影片失败"))
-            }
-        } catch (e: CancellationException) {
-            _isCategoryLoading.value = false
-            throw e
-        } catch (e: Exception) {
-            _isCategoryLoading.value = false
-            Result.failure(e)
-        }
     }
 
     /**
@@ -804,8 +739,7 @@ object TvBoxRepository {
         } catch (e: Exception) {
             e.printStackTrace()
         }
-        com.damon.mobilebox.ui.category.CategoryRowCache.clear()
-        com.damon.mobilebox.ui.search.SearchMemory.clearResults()
+        categoryRows.clear()
         _savedSubscriptionUrl.value = ""
         _rawLives.value = emptyList()
         _currentWarehouses.value = emptyList()

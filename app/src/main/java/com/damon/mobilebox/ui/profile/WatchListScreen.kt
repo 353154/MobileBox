@@ -76,7 +76,7 @@ import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.ui.components.ModernToastMessage
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.StandardDialog
-import com.damon.mobilebox.ui.player.VideoDetailData
+import com.damon.mobilebox.core.model.VideoDetailData
 import com.damon.mobilebox.ui.theme.MotionTokens
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
@@ -232,7 +232,7 @@ private fun clearConfirmMessage(type: WatchListType, count: Int): String = when 
 /**
  * 优先命中已播放/已收藏的本地详情缓存（0ms 秒开），
  * 其次命中内存列表缓存，未命中时再优先直查历史记录对应的站点与当前激活站点，最后全站兜底。
- * 绝不用 VideoDetailData.createFromMovie 兜底 —— 那份带的是官方测试流，点开会放错片。
+ * 不使用详情页的样片兜底 —— 那份带的是官方测试流，点开会放错片。
  */
 private suspend fun resolveDetail(row: WatchListRow): VideoDetailData? {
     val id = row.videoId.trim()
@@ -244,12 +244,6 @@ private suspend fun resolveDetail(row: WatchListRow): VideoDetailData? {
             return it
         }
     TvBoxRepository.realVodList.value
-        .firstOrNull { WatchStore.isSameWork(it.id, it.title, id, row.title) && it.routes.isNotEmpty() }
-        ?.let {
-            WatchStore.cacheDetail(it, id)
-            return it
-        }
-    TvBoxRepository.categoryVodList.value
         .firstOrNull { WatchStore.isSameWork(it.id, it.title, id, row.title) && it.routes.isNotEmpty() }
         ?.let {
             WatchStore.cacheDetail(it, id)

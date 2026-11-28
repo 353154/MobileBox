@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import com.damon.mobilebox.core.format.TimeFormat
+import com.damon.mobilebox.core.model.VideoEpisode
+import com.damon.mobilebox.core.model.VideoRoute
 import com.damon.mobilebox.ui.components.CupertinoSwitch
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.HapticHelper

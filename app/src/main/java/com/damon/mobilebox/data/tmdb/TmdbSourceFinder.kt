@@ -2,7 +2,7 @@ package com.damon.mobilebox.data.tmdb
 
 import com.damon.mobilebox.data.tvbox.TvBoxParser
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
-import com.damon.mobilebox.ui.player.VideoDetailData
+import com.damon.mobilebox.core.model.VideoDetailData
 import kotlin.math.abs
 
 /**

@@ -124,7 +124,8 @@ data class ArchitectureRule(
     val extension: String,
     val pattern: Regex,
     val message: String,
-    val allowedPrefix: String? = null
+    val allowedPrefix: String? = null,
+    val requiredPath: Regex? = null
 )
 
 val archRules = listOf(
@@ -144,7 +145,10 @@ val archRules = listOf(
         "使用 ui/navigation/Routes.kt，不在跳转或目的地注册时手写路径（R10）"),
     ArchitectureRule("kt", Regex("""\bSimpleDateFormat\s*\(|%(?:02)?d:%02d"""),
         "日期与播放时间格式收敛到 core/format（R8）",
-        allowedPrefix = "src/main/java/com/damon/mobilebox/core/format/")
+        allowedPrefix = "src/main/java/com/damon/mobilebox/core/format/"),
+    ArchitectureRule("kt", Regex("""\bcom\.damon\.mobilebox\.ui\.\w"""),
+        "数据层不能引用表现层（R12）",
+        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/.*"""))
 )
 
 val verifyArchitecture by tasks.registering {
@@ -167,7 +171,7 @@ val verifyArchitecture by tasks.registering {
             val text = src.readText()
             // Java 与 Kotlin 共用旧 UI 导入/调用检查；路由仍以 Kotlin 为主。
             val kind = if (src.extension == "java") "kt" else src.extension
-            archRules.filter { it.extension == kind }.forEach { rule ->
+            archRules.filter { it.extension == kind && it.requiredPath?.matches(path) != false }.forEach { rule ->
                 if (rule.allowedPrefix?.let(path::startsWith) != true) {
                     rule.pattern.findAll(text).forEach { hit ->
                         val line = text.take(hit.range.first).count { it == '\n' } + 1

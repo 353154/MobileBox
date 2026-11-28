@@ -53,6 +53,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import com.damon.mobilebox.core.format.TimeFormat
+import com.damon.mobilebox.core.model.VideoEpisode
+import com.damon.mobilebox.core.model.VideoRoute
 import com.damon.mobilebox.ui.components.HapticHelper
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip

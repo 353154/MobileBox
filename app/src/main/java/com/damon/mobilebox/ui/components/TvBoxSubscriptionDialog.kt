@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun TvBoxSubscriptionDialog(
     onDismiss: () -> Unit,
+    onSubscriptionCleared: () -> Unit,
     onShowToast: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -414,6 +415,7 @@ fun TvBoxSubscriptionDialog(
                             onClick = {
                                 coroutineScope.launch {
                                     TvBoxRepository.clearSubscription(context)
+                                    onSubscriptionCleared()
                                     inputUrl = ""
                                     onShowToast("已清空所有已保存的订阅源数据")
                                 }

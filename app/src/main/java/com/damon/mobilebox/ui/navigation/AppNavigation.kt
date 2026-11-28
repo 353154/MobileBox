@@ -207,7 +207,6 @@ fun AppNavigation(themeManager: ThemeManager) {
                     val selectedDetail = TvBoxRepository.selectedDetail
                     val effectiveDetail = selectedDetail?.takeIf { it.id.trim() == movieId }
                         ?: TvBoxRepository.realVodList.value.find { it.id.trim() == movieId }
-                        ?: TvBoxRepository.categoryVodList.value.find { it.id.trim() == movieId }
                         ?: WatchStore.getCachedDetail(movieId, args.title)
 
                     MovieDetailScreen(

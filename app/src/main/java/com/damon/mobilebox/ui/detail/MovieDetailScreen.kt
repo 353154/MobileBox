@@ -104,10 +104,11 @@ import com.damon.mobilebox.ui.components.detailHeroBandBottomFraction
 import com.damon.mobilebox.ui.components.rememberPosterTone
 import com.damon.mobilebox.ui.player.MobileVideoPlayer
 import com.damon.mobilebox.ui.player.PipController
-import com.damon.mobilebox.ui.player.VideoDetailData
-import com.damon.mobilebox.ui.player.VideoEpisode
-import com.damon.mobilebox.ui.player.VideoRoute
+import com.damon.mobilebox.core.model.VideoDetailData
+import com.damon.mobilebox.core.model.VideoEpisode
+import com.damon.mobilebox.core.model.VideoRoute
 import com.damon.mobilebox.ui.player.displayName
+import com.damon.mobilebox.ui.player.previewVideoDetail
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -280,14 +281,13 @@ fun MovieDetailScreen(
     val finalData = remember(movieId, videoData, posterUrl, initialTitle, tmdbMeta, sourcedDetail) {
         val base = videoData ?: TvBoxRepository.selectedDetail?.takeIf { it.id.trim() == movieId.trim() }
         ?: TvBoxRepository.realVodList.value.find { it.id.trim() == movieId.trim() }
-        ?: TvBoxRepository.categoryVodList.value.find { it.id.trim() == movieId.trim() }
         when {
             // 找到源了：底座用源站（线路 / 集数 / 演员名），文案与图覆盖成 TMDB 的。
             sourcedDetail != null -> sourcedDetail!!.withTmdbCopy(tmdbMeta)
             isTmdbEntry -> tmdbOnlyData(movieId, tmdbMeta, initialTitle, posterUrl)
             base != null ->
                 if (base.title.isBlank() && initialTitle.isNotBlank()) base.copy(title = initialTitle) else base
-            else -> VideoDetailData.createFromMovie(
+            else -> previewVideoDetail(
                 id = movieId,
                 title = initialTitle.ifBlank { "影片详情" },
                 subtitle = "高清原画",

@@ -126,9 +126,10 @@ import com.damon.mobilebox.ui.components.GlassControlButton
 import com.damon.mobilebox.ui.components.ChannelLogo
 import com.damon.mobilebox.ui.profile.ProfileScreen
 import com.damon.mobilebox.ui.profile.WatchListType
+import com.damon.mobilebox.ui.search.SearchMemory
 import com.damon.mobilebox.ui.search.SearchScreen
 import com.damon.mobilebox.ui.player.MobileVideoPlayer
-import com.damon.mobilebox.ui.player.VideoDetailData
+import com.damon.mobilebox.core.model.VideoDetailData
 import com.damon.mobilebox.ui.components.TvBoxSubscriptionDialog
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.tvbox.EpgPrograms
@@ -371,6 +372,7 @@ fun AnimatedMainScreen(
     // TVBox 真实订阅与源配置弹窗
     if (showSourceDialog) {
         TvBoxSubscriptionDialog(
+            onSubscriptionCleared = SearchMemory::clearResults,
             onDismiss = { showSourceDialog = false },
             onShowToast = { toastMessage = it }
         )

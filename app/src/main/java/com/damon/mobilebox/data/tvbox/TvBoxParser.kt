@@ -12,9 +12,9 @@ import java.net.URLEncoder
 import java.util.Calendar
 import java.util.Locale
 import java.util.zip.GZIPInputStream
-import com.damon.mobilebox.ui.player.VideoDetailData
-import com.damon.mobilebox.ui.player.VideoEpisode
-import com.damon.mobilebox.ui.player.VideoRoute
+import com.damon.mobilebox.core.model.VideoDetailData
+import com.damon.mobilebox.core.model.VideoEpisode
+import com.damon.mobilebox.core.model.VideoRoute
 import com.google.gson.*
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException

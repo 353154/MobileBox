@@ -8,7 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.damon.mobilebox.data.tmdb.TmdbMatcher
-import com.damon.mobilebox.ui.player.VideoDetailData
+import com.damon.mobilebox.core.model.VideoDetailData
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.util.concurrent.ConcurrentHashMap

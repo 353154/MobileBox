@@ -1,6 +1,5 @@
 package com.damon.mobilebox.ui.category
 
-import android.os.SystemClock
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -67,14 +66,13 @@ import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.StandardPullToRefreshBox
 import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.components.posterParallax3D
-import com.damon.mobilebox.ui.player.VideoDetailData
+import com.damon.mobilebox.core.model.VideoDetailData
 import com.damon.mobilebox.ui.theme.MotionTokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 分类页（采集源版，2026-11-07 新建，替换 TMDB 版作为默认分类页）。
@@ -90,7 +88,7 @@ import java.util.concurrent.ConcurrentHashMap
  * **为什么一行一个 `LaunchedEffect`**：`LazyColumn` 只组合屏幕内的行，请求自然按需发出。
  * 一次性并发拉 20 个分类会瞬间打满采集源的接口频率限制，首屏也会被一堆转圈拖慢。
  *
- * 行内缓存（[CategoryRowCache]）放在进程级单例、按 站点+分类 存整行结果：
+ * 行内缓存（[TvBoxRepository.categoryRows]）放在进程级单例、按 站点+分类 存整行结果：
  * 行滚出屏幕再滚回来、或从搜索 / 详情返回（home 曾整体移出组合）都直接命中，
  * 不会二次闪烁或重新打接口。下拉刷新会按站点清空并让所有行重新请求。
  */
@@ -228,7 +226,7 @@ fun SourceCategoryScreen(
                         } else {
                             // 只负责「清缓存 + 放信号」，真正的请求在上面那个
                             // LaunchedEffect（分类树）与各行（片单）里发出。
-                            CategoryRowCache.invalidate(target.key)
+                            TvBoxRepository.categoryRows.invalidate(target.key)
                             refreshing = true
                             reloadTick++
                         }
@@ -297,48 +295,6 @@ fun SourceCategoryScreen(
     }
 }
 
-/**
- * 分类行片单的进程级缓存。
- *
- * 搜索页 / 详情页各自是 NavHost 的独立 destination，`home` 在跳转期间会被移出组合，
- * 返回时 `AnimatedMainScreen` 连同分类页的所有 `remember` 全部重建。之前行缓存挂在
- * 页面作用域，返回后首屏可见行全都重新拉片单：先露骨架，再过 Semaphore(2) 排队，
- * 碰到空结果还要等 500ms 重试 —— 视觉上就是「页面重新加载、卡了一下」。
- *
- * 放进 object + 30 分钟 TTL：来回切页面首帧直接铺上次的海报，零网络；
- * 下拉刷新按站点清空并强制重拉；换源用 site.key 分桶互不污染。
- */
-object CategoryRowCache {
-    private const val TTL_MS = 30 * 60 * 1000L
-    private data class Entry(val at: Long, val items: List<VideoDetailData>)
-
-    private val map = ConcurrentHashMap<String, Entry>()
-    private fun key(siteKey: String, typeId: Int) = "$siteKey:$typeId"
-
-    fun clear() {
-        map.clear()
-    }
-
-    fun peek(siteKey: String, typeId: Int): List<VideoDetailData>? {
-        val k = key(siteKey, typeId)
-        val entry = map[k] ?: return null
-        if (SystemClock.elapsedRealtime() - entry.at > TTL_MS) {
-            map.remove(k)
-            return null
-        }
-        return entry.items
-    }
-
-    fun put(siteKey: String, typeId: Int, items: List<VideoDetailData>) {
-        map[key(siteKey, typeId)] = Entry(SystemClock.elapsedRealtime(), items)
-    }
-
-    fun invalidate(siteKey: String) {
-        val prefix = "$siteKey:"
-        map.keys.toList().forEach { if (it.startsWith(prefix)) map.remove(it) }
-    }
-}
-
 /** 一个分类行：分类名 + 一行横滑海报。 */
 @Composable
 private fun CategoryRowSection(
@@ -351,19 +307,19 @@ private fun CategoryRowSection(
     // 初值直接读进程级缓存：返回分类页的第一帧就有海报，不会先闪一排骨架。
     var items by remember(site.key, category.typeId, reloadTick) {
         mutableStateOf<List<VideoDetailData>?>(
-            if (reloadTick == 0) CategoryRowCache.peek(site.key, category.typeId) else null
+            if (reloadTick == 0) TvBoxRepository.categoryRows.peek(site.key, category.typeId) else null
         )
     }
     LaunchedEffect(site.key, category.typeId, reloadTick) {
         // 刷新过（缓存已清空）就一定要走网络；否则命中缓存直接铺。
         if (reloadTick == 0) {
-            CategoryRowCache.peek(site.key, category.typeId)?.let {
+            TvBoxRepository.categoryRows.peek(site.key, category.typeId)?.let {
                 items = it
                 return@LaunchedEffect
             }
         }
         val list = loadCategoryRow(site, category.typeId, gate)
-        CategoryRowCache.put(site.key, category.typeId, list)
+        TvBoxRepository.categoryRows.put(site.key, category.typeId, list)
         items = list
     }
 
