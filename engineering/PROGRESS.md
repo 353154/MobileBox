@@ -75,3 +75,9 @@
 详情页与首页轮播各自定义了一组同值字色（`BTextPrimary` 与 `InkPrimary` 等，浅深各两档），又各自声明了一个只有 `primary/secondary` 的 data class。现合并为 `ui/theme/PosterInk` 与 `PosterTextColors`，数值与 CompositionLocal 默认值逐一保持。页面各自的遮罩与底色（`HeroScrim`、`HomeBaseColor`、`HomeScrim`）数值和用途不同，没有并入。
 
 验证：12 条架构检查、33 个 JVM 测试通过。未装机，浅深两套观感未用截图复核。
+
+## B15 · 「同一部作品」判定的 JVM 基线
+
+追剧清单、观看历史与详情缓存全靠 `WatchStore.isSameWork` 对齐，此前没有任何用例。补上 id 相同、标题相同、画质与季数噪声、末尾年份、前缀容差、无关标题与空标题几类断言。写用例时确认现行前缀规则会把续集并进正传（「流浪地球2」判为「流浪地球」），本批只钉住现状，是否修正登记为 D-11。
+
+验证：12 条架构检查、41 个 JVM 测试通过。未装机，真实历史数据的合并结果未复验。
