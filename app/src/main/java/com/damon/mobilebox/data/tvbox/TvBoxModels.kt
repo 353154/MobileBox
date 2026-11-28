@@ -10,8 +10,6 @@ data class TvBoxConfig(
     val wallpaper: String? = null,
     val sites: List<TvBoxSite>? = null,
     val lives: List<TvBoxLive>? = null,
-    val parses: List<TvBoxParse>? = null,
-    val rules: List<TvBoxRule>? = null,
     val urls: Any? = null // 多仓核心：支持 List<TvBoxWarehouse> 或 List<String>
 )
 
@@ -104,19 +102,6 @@ data class LiveChannel(
     val epg: String? = null,
     val logo: String? = null,
     val tvgId: String? = null
-)
-
-data class TvBoxParse(
-    val name: String,
-    val type: Int = 0, // 0: web/sniffer, 1: json, 2: parallel
-    val url: String,
-    val ext: Any? = null
-)
-
-data class TvBoxRule(
-    val name: String? = null,
-    val hosts: List<String>? = null,
-    val regex: List<String>? = null
 )
 
 // ==========================================
