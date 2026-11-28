@@ -4,11 +4,11 @@ import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import android.util.Xml
+import com.damon.mobilebox.core.format.DateParse
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
 import java.io.StringReader
 import java.net.URLEncoder
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.zip.GZIPInputStream
@@ -547,7 +547,7 @@ object TvBoxParser {
         nowMillis: Long = System.currentTimeMillis()
     ): Result<List<EpgSlot>> = withContext(Dispatchers.IO) {
         try {
-            val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date(nowMillis))
+            val day = DateParse.dayKey(nowMillis)
             val encodedName = URLEncoder.encode(channelName.trim(), "UTF-8")
             val url = template.trim()
                 .replace("{name}", encodedName, ignoreCase = true)
@@ -609,25 +609,6 @@ object TvBoxParser {
         return h * 60L + m
     }
 
-    private val epgTimeFormats = listOf(
-        SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US),
-        SimpleDateFormat("yyyyMMddHHmmss", Locale.US),
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-    )
-
-    private fun parseEpgTime(raw: String?): Long? {
-        if (raw.isNullOrBlank()) return null
-        for (format in epgTimeFormats) {
-            try {
-                val parsed = synchronized(format) { format.parse(raw.trim()) }
-                if (parsed != null) return parsed.time
-            } catch (_: Exception) {
-                // 换下一种格式
-            }
-        }
-        return null
-    }
-
     /** 逐事件扫描，避免 nextText 造成事件游标错位 */
     private fun parseXmlTv(xml: String): Map<String, List<EpgSlot>> {
         val parser = Xml.newPullParser()
@@ -659,8 +640,8 @@ object TvBoxParser {
                     "programme" -> {
                         inProgramme = true
                         pendingChannel = parser.getAttributeValue(null, "channel").orEmpty()
-                        pendingStart = parseEpgTime(parser.getAttributeValue(null, "start")) ?: 0L
-                        pendingStop = parseEpgTime(parser.getAttributeValue(null, "stop")) ?: 0L
+                        pendingStart = DateParse.epgTime(parser.getAttributeValue(null, "start")) ?: 0L
+                        pendingStop = DateParse.epgTime(parser.getAttributeValue(null, "stop")) ?: 0L
                         pendingTitle = ""
                     }
                     "title" -> if (inProgramme) capturingTitle = true

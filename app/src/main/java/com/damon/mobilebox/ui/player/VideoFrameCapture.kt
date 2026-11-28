@@ -1,5 +1,6 @@
 package com.damon.mobilebox.ui.player
 
+import com.damon.mobilebox.core.format.DateParse
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -11,9 +12,6 @@ import android.provider.MediaStore
 import android.view.PixelCopy
 import android.view.SurfaceView
 import androidx.media3.ui.PlayerView
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * P2-1 播放截图。
@@ -68,7 +66,7 @@ object VideoFrameCapture {
     }
 
     private fun saveToGallery(context: Context, bitmap: Bitmap): Boolean {
-        val time = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val time = DateParse.fileStamp(System.currentTimeMillis())
         val name = "MobileBox_$time"
         val resolver = context.contentResolver
 

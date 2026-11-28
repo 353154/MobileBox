@@ -1,25 +1,15 @@
-# RULES.md — 可执行工程约束
+# 已执行的架构约束
 
-每条规则都必须是**当前代码 100% 满足**的。机器版：`./gradlew verifyArchitecture`（`preBuild` 已挂依赖，破坏即编译失败）。
-代码里删掉一类混乱，就在这里加一条规则；规则不得为了放行某次改动而放宽。
+`./gradlew :app:verifyArchitecture` 在本地 `preBuild` 和 CI 执行，扫描 `app/src` 各生产变体的常规 Java、Kotlin 和 XML 目录，并报告文件与行号。这是针对曾出现问题的文本检查，不解析 AST（注释也可能匹配），不证明没有其他写法、循环依赖或行为回归。
 
-| ID | 规则 | 机器检查 | 引入批次 |
+| ID | 守住的边界 | 具体匹配 | 批次 |
 | :--- | :--- | :--- | :--- |
-| R1 | 单 Activity + 纯 Compose，禁止 Fragment / Leanback | `import androidx.fragment.*`、`androidx.leanback.*` | B1 |
-| R2 | 只有一套 UI 栈：禁止 View 体系库（appcompat、com.google.android.material 的类） | import 扫描 | B1 |
-| R3 | 界面不由 XML 描述：禁止 `R.layout/menu/navigation/id/drawable/color`、`setContentView`、ViewBinding | 正则扫描 | B1 |
-| R4 | 禁止废弃 API `startActivityForResult` | 正则扫描 | B1 |
-| R5 | 触控优先：XML 里禁止 `android:focusable="true"`（D-pad 焦点） | XML 扫描 | B1 |
-| R10 | 路由唯一来源：`navigate(` 的目标只能是 `Routes.kt` 的构造结果，禁止手写字符串 | 正则扫描 | B2 |
+| R1 | 不恢复 Fragment / Leanback 界面 | Kotlin 中的对应导入和 `Fragment()` | B1 |
+| R2 | 页面用 Compose，不恢复 AppCompat / Material Views | Kotlin 中的对应导入；XML 启动主题仍保留 | B1 |
+| R3 | 不恢复旧 UI 布局和视图绑定 | `layout*` / `menu*` / `navigation*` 下的 XML，以及 `R.layout` / `R.menu` / `R.navigation`、`setContentView`、`ViewBinding` 等既定模式 | B1 / B4 |
+| R4 | Activity 结果使用新 API | `startActivityForResult(` | B1 |
+| R5 | 不恢复旧页面的显式 XML 焦点配置 | `android:focusable="true"` | B1 |
+| R8 | 日期解析/格式与播放时钟不在调用处重写 | `core/format` 外的 `SimpleDateFormat(` 和常用时钟格式串 | B4 |
+| R10 | 导航使用 `Routes` 构造路径 | `navigate`、`composable` 以字面量传入路径，含 `route =` 写法；不追踪间接变量 | B2 / B4 |
 
-## 尚未入闸、但已成为目标态的方向
-
-入闸前提是「当前全仓已满足」。下列条目在对应治理批次（见 `TASKS.md`）完成后立即升级为闸门规则：
-
-- **R6 网络**：`OkHttpClient.Builder(` 只允许出现在 `core/network/`。现状：6 处散落。
-- **R7 偏好存储**：`preferencesDataStore(` 只允许出现在 `core/store/`。现状：7 处散落。
-- **R8 时间格式**：时间/时长格式化只允许来自 `core/format/`。现状：6 套实现。
-- **R9 设计令牌**：`Color(0xFF…)` 只允许出现在 `ui/theme/`。现状：约 90 处散落在 15 个文件。
-- **R11 单一数据源**：`TmdbMeta` / `VideoDetailData` 的跨层交接禁止走 `object` 上的全局可写变量（现状：`TvBoxRepository.selectedDetail`）。
-
-规则编号稳定，不复用；废弃规则标注 ~~删除线~~ 并写明原因。
+新增规则须先迁移全部现存违规用法，并能用真实调用及反例验证。尚未迁移的候选项见 [TASKS.md](TASKS.md)，不当成现行规则。

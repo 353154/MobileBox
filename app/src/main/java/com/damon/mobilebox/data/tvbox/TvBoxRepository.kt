@@ -1,5 +1,6 @@
 package com.damon.mobilebox.data.tvbox
 
+import com.damon.mobilebox.core.format.DateParse
 import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -22,8 +23,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Locale
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
@@ -448,7 +447,7 @@ object TvBoxRepository {
         val key = EpgPrograms.normalize(channel.name)
         if (key.isEmpty()) return
         val now = System.currentTimeMillis()
-        val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date(now))
+        val day = DateParse.dayKey(now)
         val preferred = successfulTemplate
         // 连续失败的模板本次会话直接跳过：订阅里的 EPG 域名一旦失效，
         // 每个频道都去撞一次握手超时会把首屏拖慢好几秒。

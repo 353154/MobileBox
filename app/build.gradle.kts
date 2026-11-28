@@ -109,6 +109,9 @@ dependencies {
     // Hilt 核心注入库与 KSP 编译器
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+
+    // JVM 单元测试：只测纯逻辑（时间格式、路由编解码、解析器、匹配算法）
+    testImplementation(libs.junit)
 }
 
 // ---------------------------------------------------------------------------
@@ -117,48 +120,61 @@ dependencies {
 // 只收录「当前代码已经 100% 满足」的规则：闸门一旦引入就必须是绿的，否则会被
 // 当成噪声关掉。每批治理删掉一类混乱后，就在这里补上对应规则并同步 RULES.md。
 // ---------------------------------------------------------------------------
+data class ArchitectureRule(
+    val extension: String,
+    val pattern: Regex,
+    val message: String,
+    val allowedPrefix: String? = null
+)
+
 val archRules = listOf(
-    // kind: 只对文件名后缀生效（kt = Kotlin 源码，xml = 资源与清单）
-    Triple("kt", Regex("""import\s+androidx\.(fragment|leanback)\.|\bFragment\(\)"""),
-        "禁止 Fragment / Leanback：单 Activity + 纯 Compose（RULES R1）"),
-    Triple("kt", Regex("""import\s+androidx\.appcompat\.|import\s+com\.google\.android\.material\."""),
-        "禁止引入 View 体系库：Compose 之外没有第二套 UI 栈（RULES R2）"),
-    Triple("kt", Regex("""\bR\.(layout|menu|navigation|id|drawable|color)\."""),
-        "禁止引用 XML 视图资源：界面全部由 Compose 构建（RULES R3）"),
-    Triple("kt", Regex("""setContentView\s*\(|ViewBinding"""),
-        "禁止 setContentView / ViewBinding：Activity 只做 setContent（RULES R3）"),
-    Triple("kt", Regex("""startActivityForResult\s*\("""),
-        "禁止废弃 API startActivityForResult：改用 ActivityResultContracts（RULES R4）"),
-    Triple("kt", Regex("""navigate\s*\(\s*""""),
-        "禁止手写路由字符串：一律用 ui/navigation/Routes.kt 的类型化构造（RULES R10）"),
-    Triple("xml", Regex("""android:focusable\s*=\s*"true""""),
-        "禁止 D-pad 焦点导航：交互只允许触控（RULES R5）")
+    ArchitectureRule("kt", Regex("""import\s+androidx\.(fragment|leanback)\.|\bFragment\(\)"""),
+        "禁止 Fragment / Leanback：单 Activity + Compose（R1）"),
+    ArchitectureRule("kt", Regex("""import\s+androidx\.appcompat\.|import\s+com\.google\.android\.material\."""),
+        "禁止 AppCompat / Material Views 导入（R2）"),
+    ArchitectureRule("kt", Regex("""\bR\.(layout|menu|navigation)\."""),
+        "禁止引用旧 UI 布局、菜单和导航资源（R3）"),
+    ArchitectureRule("kt", Regex("""setContentView\s*\(|ViewBinding"""),
+        "禁止 setContentView / ViewBinding（R3）"),
+    ArchitectureRule("kt", Regex("""startActivityForResult\s*\("""),
+        "使用 ActivityResultContracts，不用 startActivityForResult（R4）"),
+    ArchitectureRule("xml", Regex("""android:focusable\s*=\s*"true""""),
+        "禁止恢复旧 XML 焦点声明（R5）"),
+    ArchitectureRule("kt", Regex("""\b(?:navigate|composable)\s*\(\s*(?:route\s*=\s*)?""""),
+        "使用 ui/navigation/Routes.kt，不在跳转或目的地注册时手写路径（R10）"),
+    ArchitectureRule("kt", Regex("""\bSimpleDateFormat\s*\(|%(?:02)?d:%02d"""),
+        "日期与播放时间格式收敛到 core/format（R8）",
+        allowedPrefix = "src/main/java/com/damon/mobilebox/core/format/")
 )
 
 val verifyArchitecture by tasks.registering {
     group = "verification"
     description = "扫描源码禁止项，防止已消除的架构混乱重新进入"
     val moduleDir = projectDir
-    val scanRoots = listOf(
-        file("src/main/java"),
-        file("src/main/res"),
-        file("src/main/AndroidManifest.xml")
-    )
-    inputs.files(scanRoots.filter { it.exists() })
+    val sources = fileTree("src") {
+        include("*/java/**/*.kt", "*/java/**/*.java", "*/kotlin/**/*.kt", "*/res/**/*.xml", "*/AndroidManifest.xml")
+        exclude("test*/**", "androidTest*/**", "testFixtures/**")
+    }
+    val legacyViewResource = Regex("""src/[^/]+/res/(?:layout|menu|navigation)(?:-[^/]+)?/.*\.xml""")
+    inputs.files(sources)
     doLast {
         val problems = mutableListOf<String>()
-        scanRoots.filter { it.exists() }.forEach { root ->
-            root.walkTopDown()
-                .filter { it.isFile && (it.extension == "kt" || it.extension == "xml") }
-                .forEach { src ->
-                    val text = src.readText()
-                    archRules.filter { it.first == src.extension }.forEach { (_, pattern, message) ->
-                        pattern.findAll(text).forEach { hit ->
-                            val line = text.substring(0, hit.range.first).count { it == '\n' } + 1
-                            problems += "${src.relativeTo(moduleDir)}:$line  $message  →  ${hit.value.trim()}"
-                        }
+        for (src in sources.files.sorted()) {
+            val path = src.relativeTo(moduleDir).invariantSeparatorsPath
+            if (legacyViewResource.matches(path)) {
+                problems += "$path:1  禁止恢复 XML 布局、菜单或导航资源（R3）"
+            }
+            val text = src.readText()
+            // Java 与 Kotlin 共用旧 UI 导入/调用检查；路由仍以 Kotlin 为主。
+            val kind = if (src.extension == "java") "kt" else src.extension
+            archRules.filter { it.extension == kind }.forEach { rule ->
+                if (rule.allowedPrefix?.let(path::startsWith) != true) {
+                    rule.pattern.findAll(text).forEach { hit ->
+                        val line = text.take(hit.range.first).count { it == '\n' } + 1
+                        problems += "$path:$line  ${rule.message}  →  ${hit.value.trim()}"
                     }
                 }
+            }
         }
         if (problems.isNotEmpty()) {
             throw GradleException(

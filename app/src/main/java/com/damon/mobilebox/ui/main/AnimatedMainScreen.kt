@@ -40,6 +40,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
+import com.damon.mobilebox.core.format.TimeFormat
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.components.HapticStrength
@@ -713,11 +714,6 @@ fun LiveScreenContent(
 // 4.1 频道分组胶囊 + 单列横向台标 EPG 列表（方案二）
 // -------------------------------------------------------------------------------------
 
-private fun formatEpgTimeRange(slot: EpgSlot): String {
-    val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-    return "${fmt.format(java.util.Date(slot.startMillis))}-${fmt.format(java.util.Date(slot.endMillis))}"
-}
-
 @Composable
 private fun LiveChannelBrowser(
     rows: List<Pair<String, List<LiveChannel>>>,
@@ -922,7 +918,7 @@ private fun LiveChannelListCard(
                         }
                     } else if (epg?.current != null) {
                         Text(
-                            text = formatEpgTimeRange(epg.current),
+                            text = TimeFormat.timeRange(epg.current.startMillis, epg.current.endMillis),
                             fontSize = 11.sp,
                             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                             color = scheme.onSurfaceVariant

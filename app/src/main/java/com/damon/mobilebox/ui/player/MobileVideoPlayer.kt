@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.damon.mobilebox.core.format.TimeFormat
 import com.damon.mobilebox.ui.components.HapticHelper
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,8 +101,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -289,10 +288,10 @@ fun MobileVideoPlayer(
             val now = SystemClock.elapsedRealtime()
             val rx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
             val dt = (now - lastAt).coerceAtLeast(1L)
-            netSpeedText = formatNetSpeed((rx - lastRx).coerceAtLeast(0L) * 1000f / dt)
+            netSpeedText = TimeFormat.transferRate((rx - lastRx).coerceAtLeast(0L) * 1000f / dt)
             lastRx = rx
             lastAt = now
-            statusClock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            statusClock = TimeFormat.clockOfDay(System.currentTimeMillis())
             batteryPercent = readBatteryPercent(context)
         }
     }
@@ -945,7 +944,7 @@ fun MobileVideoPlayer(
                                         icon = if (backward) Icons.Default.Replay10 else Icons.Default.Forward10,
                                         label = if (backward) "快退 ${doubleTapSeekSec}s" else "快进 ${doubleTapSeekSec}s",
                                         progress = -1f,
-                                        detail = formatTime(target)
+                                        detail = TimeFormat.playerClock(target)
                                     )
                                 )
                             } else {
@@ -1072,7 +1071,7 @@ fun MobileVideoPlayer(
                                         icon = Icons.Default.FastForward,
                                         label = "进度",
                                         progress = s.targetPosition / latestDuration.toFloat(),
-                                        detail = "${formatTime(s.targetPosition)} / ${formatTime(latestDuration)}"
+                                        detail = "${TimeFormat.playerClock(s.targetPosition)} / ${TimeFormat.playerClock(latestDuration)}"
                                     )
                                 )
                             }
@@ -1589,14 +1588,14 @@ fun MobileVideoPlayer(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = formatTime(previewMs),
+                                text = TimeFormat.playerClock(previewMs),
                                 color = MaterialTheme.colorScheme.primary,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
                                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                             )
                             Text(
-                                text = " / ${formatTime(duration)}",
+                                text = " / ${TimeFormat.playerClock(duration)}",
                                 color = Color.White.copy(alpha = 0.7f),
                                 fontSize = 15.sp,
                                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
@@ -1657,7 +1656,7 @@ fun MobileVideoPlayer(
                         ) {
                             val displayPosition = if (isDraggingSlider) (draggingSliderRatio * duration).toLong() else currentPosition
                             Text(
-                                text = "${formatTime(displayPosition)} / ${formatTime(duration)}",
+                                text = "${TimeFormat.playerClock(displayPosition)} / ${TimeFormat.playerClock(duration)}",
                                 color = if (isDraggingSlider) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -2259,7 +2258,7 @@ fun MobileVideoPlayer(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = "${formatEpgTime(slot.startMillis)}\n${formatEpgTime(slot.endMillis)}",
+                                                    text = "${TimeFormat.clockOfDay(slot.startMillis)}\n${TimeFormat.clockOfDay(slot.endMillis)}",
                                                     color = Color.White.copy(alpha = 0.6f),
                                                     fontSize = 10.sp,
                                                     lineHeight = 13.sp,
@@ -2312,7 +2311,7 @@ private fun LiveTimeshiftRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = if (supported) "时移回看 · 落后直播 ${formatTime(offsetMs)}"
+            text = if (supported) "时移回看 · 落后直播 ${TimeFormat.playerClock(offsetMs)}"
             else "当前直播源不支持时移",
             color = Color.White.copy(alpha = if (supported) 0.85f else 0.45f),
             fontSize = 11.sp,
@@ -2388,30 +2387,6 @@ fun findActivity(context: Context): Activity? {
     return null
 }
 
-/**
- * 毫秒时间格式化为 mm:ss 或 hh:mm:ss
- */
-fun formatTime(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    val seconds = totalSeconds % 60
-    val minutes = (totalSeconds / 60) % 60
-    val hours = totalSeconds / 3600
-    return if (hours > 0) {
-        String.format("%02d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format("%02d:%02d", minutes, seconds)
-    }
-}
-
-/** 实时下行速率：TrafficStats 是系统计数，播放时几乎全部来自视频流，不编造数值。 */
-private fun formatNetSpeed(bytesPerSec: Float): String = when {
-    bytesPerSec >= 1024f * 1024f ->
-        String.format(Locale.US, "%.1f MB/s", bytesPerSec / 1024f / 1024f)
-    bytesPerSec >= 1024f ->
-        String.format(Locale.US, "%.0f KB/s", bytesPerSec / 1024f)
-    else -> String.format(Locale.US, "%.0f B/s", bytesPerSec)
-}
-
 /** 电量从系统 sticky 广播读，不需要权限；读不到返回 -1 让状态行省略这一项。 */
 private fun readBatteryPercent(context: Context): Int {
     val intent = runCatching {
@@ -2429,9 +2404,6 @@ private fun trackLanguageLabel(code: String?): String {
         .getOrNull().orEmpty()
     return display.ifBlank { code }
 }
-
-private fun formatEpgTime(millis: Long): String =
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
 
 /**
  * 直播起播超时：从调用 prepare 起算，超过这么久还没有 READY 就判定这条线路不通。

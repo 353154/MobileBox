@@ -102,7 +102,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                             dampingRatio = 0.86f,
                             stiffness = Spring.StiffnessMediumLow
                         )
-                    ) + fadeOut(animationSpec = tween(240, easing = FastOutLinearInEasing))
+                    ) + fadeOut(animationSpec = tween(240, easing = FastOutSlowInEasing))
                 },
                 popEnterTransition = {
                     slideInHorizontally(
@@ -120,7 +120,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                             dampingRatio = 0.86f,
                             stiffness = Spring.StiffnessMediumLow
                         )
-                    ) + fadeOut(animationSpec = tween(240, easing = FastOutLinearInEasing))
+                    ) + fadeOut(animationSpec = tween(240, easing = FastOutSlowInEasing))
                 }
             ) {
                 composable(Routes.HOME) {
@@ -155,7 +155,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                     )
                 }
 
-                composable(Routes.TMDB_SECTION, arguments = Routes.tmdbSectionArgs) { entry ->
+                composable(Routes.TMDB_SECTION, arguments = NavArgs.tmdbSection) { entry ->
                     val args = SectionArgs.from(entry)
                     TmdbSectionScreen(
                         sectionKey = args.sectionKey,
@@ -191,7 +191,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                     )
                 }
 
-                composable(Routes.DETAIL, arguments = Routes.detailArgs) { entry ->
+                composable(Routes.DETAIL, arguments = NavArgs.detail) { entry ->
                     val args = DetailArgs.from(entry)
                     val movieId = args.movieId
 
@@ -233,7 +233,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                     )
                 }
 
-                composable(Routes.TMDB_DETAIL, arguments = Routes.tmdbDetailArgs) { entry ->
+                composable(Routes.TMDB_DETAIL, arguments = NavArgs.tmdbDetail) { entry ->
                     val args = TmdbDetailArgs.from(entry)
                     // 轮播卡片本身没有 sharedBounds（不在海报网格里），这里的 key 只是让
                     // 详情页在栈上期间不误伤首页海报的 3D 状态；不会命中任何卡片，等于无操作。
@@ -267,7 +267,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                 }
 
                 // 演员作品时间轴：详情页点头像、确认 TMDB 有资料后才走到这里。
-                composable(Routes.PERSON, arguments = Routes.personArgs) { entry ->
+                composable(Routes.PERSON, arguments = NavArgs.person) { entry ->
                     val args = PersonArgs.from(entry)
                     PersonTimelineScreen(
                         personId = args.personId,
@@ -283,7 +283,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                     )
                 }
 
-                composable(Routes.WATCHLIST, arguments = Routes.watchlistArgs) { entry ->
+                composable(Routes.WATCHLIST, arguments = NavArgs.watchlist) { entry ->
                     val listType = runCatching {
                         WatchListType.valueOf(WatchlistArgs.from(entry).typeName)
                     }.getOrDefault(WatchListType.HISTORY)

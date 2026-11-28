@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import com.damon.mobilebox.core.format.TimeFormat
 import com.damon.mobilebox.ui.components.CupertinoSwitch
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.HapticHelper
@@ -441,7 +442,7 @@ private fun AdvancedSettingsPanel(
             hint = "片头区间内右下角出现「跳过片头」；拖到片头结束处点「当前 xx:xx」，直接把此刻进度设为跳过点",
             options = PlayerAdvancedOptions.skipSeconds.map { PlayerAdvancedOptions.skipLabel(it) },
             selectedIndex = if (introCustom) -1 else PlayerAdvancedOptions.skipSeconds.indexOf(introSkipSec),
-            currentChipLabel = if (introCustom) "自定义 ${introSkipSec}s" else "当前 ${formatTime(currentPositionMs)}",
+            currentChipLabel = if (introCustom) "自定义 ${introSkipSec}s" else "当前 ${TimeFormat.playerClock(currentPositionMs)}",
             customSelected = introCustom,
             onPickCurrent = { onIntroSkipChange((currentPositionMs / 1000L).toInt().coerceAtLeast(1)) }
         ) { index -> onIntroSkipChange(PlayerAdvancedOptions.skipSeconds[index]) }
@@ -451,7 +452,7 @@ private fun AdvancedSettingsPanel(
             hint = "距片尾不足设定秒数时出现「跳过片尾」；拖到片尾开始处点「距尾 xx:xx」，记为距片尾秒数",
             options = PlayerAdvancedOptions.skipSeconds.map { PlayerAdvancedOptions.skipLabel(it) },
             selectedIndex = if (outroCustom) -1 else PlayerAdvancedOptions.skipSeconds.indexOf(outroSkipSec),
-            currentChipLabel = if (outroCustom) "自定义 ${outroSkipSec}s" else "距尾 ${formatTime(remainMs)}",
+            currentChipLabel = if (outroCustom) "自定义 ${outroSkipSec}s" else "距尾 ${TimeFormat.playerClock(remainMs)}",
             customSelected = outroCustom,
             onPickCurrent = { onOutroSkipChange((remainMs / 1000L).toInt().coerceAtLeast(1)) }
         ) { index -> onOutroSkipChange(PlayerAdvancedOptions.skipSeconds[index]) }

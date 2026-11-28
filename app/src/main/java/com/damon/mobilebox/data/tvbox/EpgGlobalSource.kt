@@ -1,5 +1,6 @@
 package com.damon.mobilebox.data.tvbox
 
+import com.damon.mobilebox.core.format.DateParse
 import android.content.Context
 import android.util.Log
 import android.util.Xml
@@ -12,7 +13,6 @@ import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.io.InputStream
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -47,12 +47,6 @@ object EpgGlobalSource {
         .retryOnConnectionFailure(true)
         .build()
 
-    private val timeFormats = listOf(
-        SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US),
-        SimpleDateFormat("yyyyMMddHHmmss", Locale.US),
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-    )
-
     private val lock = Any()
     private val loadMutex = Mutex()
 
@@ -68,7 +62,7 @@ object EpgGlobalSource {
      * @return 归一化频道 key -> 当天节目列表；失败返回空 Map（调用方据此整行不显示）
      */
     suspend fun load(context: Context, nowMillis: Long = System.currentTimeMillis()): Map<String, List<EpgSlot>> {
-        val day = dayKey(nowMillis)
+        val day = DateParse.dayKey(nowMillis)
         synchronized(lock) {
             if (memoDay == day && memo.isNotEmpty()) return memo
             if (failedDay == day) return emptyMap()
@@ -149,8 +143,8 @@ object EpgGlobalSource {
                 XmlPullParser.START_TAG -> when (parser.name.lowercase(Locale.ROOT)) {
                     "programme" -> {
                         channelKey = EpgPrograms.normalize(parser.getAttributeValue(null, "channel").orEmpty())
-                        start = parseTime(parser.getAttributeValue(null, "start")) ?: 0L
-                        stop = parseTime(parser.getAttributeValue(null, "stop")) ?: 0L
+                        start = DateParse.epgTime(parser.getAttributeValue(null, "start")) ?: 0L
+                        stop = DateParse.epgTime(parser.getAttributeValue(null, "stop")) ?: 0L
                         title = ""
                     }
                     "title" -> capturingTitle = true
@@ -174,19 +168,6 @@ object EpgGlobalSource {
         return result.mapValues { (_, slots) ->
             slots.distinctBy { it.startMillis }.sortedBy { it.startMillis }
         }
-    }
-
-    private fun parseTime(raw: String?): Long? {
-        if (raw.isNullOrBlank()) return null
-        val text = raw.trim()
-        for (format in timeFormats) {
-            try {
-                synchronized(format) { format.parse(text) }?.let { return it.time }
-            } catch (_: Exception) {
-                // 换下一种格式
-            }
-        }
-        return null
     }
 
     // ---------- 缓存 ----------
@@ -236,9 +217,6 @@ object EpgGlobalSource {
     }
 
     // ---------- 时间窗口 ----------
-
-    private fun dayKey(nowMillis: Long): String =
-        SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date(nowMillis))
 
     /** 只保留今天和明天凌晨的节目：跨零点的那档也要在，否则 23:50 打开会缺当前节目 */
     private fun dayWindow(nowMillis: Long): Pair<Long, Long> {

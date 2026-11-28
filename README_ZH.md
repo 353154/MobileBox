@@ -104,6 +104,8 @@ TMDB_TOKEN=eyJhbGciOi...
 
 产物输出路径：`app/build/outputs/apk/release/app-release.apk`。
 
+参与维护前，请查看[工程治理台账](engineering/README.md)，其中记录了当前架构、构建约束和各批次的验证结果。
+
 ---
 
 ## 📄 开源协议与免责声明

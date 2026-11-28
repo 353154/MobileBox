@@ -70,6 +70,7 @@ import com.damon.mobilebox.data.tmdb.TmdbCache
 import com.damon.mobilebox.data.tmdb.TmdbSourceFinder
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.watch.FavoriteItem
+import com.damon.mobilebox.core.format.TimeFormat
 import com.damon.mobilebox.data.watch.WatchRecord
 import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.ui.components.ModernToastMessage
@@ -81,9 +82,6 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** 「我的」页三个入口共用一个列表页，靠这个枚举区分数据源与标题。 */
 enum class WatchListType(val title: String) {
@@ -108,21 +106,6 @@ private data class WatchListRow(
     val resumeRecord: WatchRecord? = null
 )
 
-private fun formatStamp(millis: Long): String =
-    if (millis <= 0L) "" else SimpleDateFormat("MM月dd日 HH:mm", Locale.getDefault()).format(Date(millis))
-
-/** 播放位置：不到 1 小时用 mm:ss，超过用 h:mm:ss。 */
-fun formatMediaTime(millis: Long): String {
-    val seconds = millis.coerceAtLeast(0L) / 1000L
-    val hours = seconds / 3600L
-    val minutes = (seconds % 3600L) / 60L
-    val secs = seconds % 60L
-    return if (hours > 0L) {
-        String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, secs)
-    } else {
-        String.format(Locale.getDefault(), "%02d:%02d", minutes, secs)
-    }
-}
 
 private fun progressTextOf(record: WatchRecord): String {
     if (record.positionMs <= 0L) {
@@ -131,9 +114,9 @@ private fun progressTextOf(record: WatchRecord): String {
         // 本集从开头播，播完这一次就会补上进度，下次即可正常续播。
         return if (record.watchedMs > 0L && !record.isLive) "无播放进度 · 从头播放" else ""
     }
-    val position = formatMediaTime(record.positionMs)
+    val position = TimeFormat.clock(record.positionMs)
     return if (record.durationMs > 0L) {
-        "看到 $position / ${formatMediaTime(record.durationMs)}"
+        "看到 $position / ${TimeFormat.clock(record.durationMs)}"
     } else {
         "看到 $position"
     }
@@ -174,8 +157,8 @@ private fun buildRows(
                         .ifBlank { if (r.isSeries) "剧集" else "影片" }
                 },
                 metaLine = joinNonBlank(
-                    formatStamp(r.startedAt),
-                    if (r.watchedMs > 0L) "累计 ${formatWatchDuration(r.watchedMs)}" else ""
+                    TimeFormat.dayStamp(r.startedAt),
+                    if (r.watchedMs > 0L) "累计 ${TimeFormat.watchDuration(r.watchedMs)}" else ""
                 ).ifBlank { "刚开播" },
                 progressRatio = progressRatioOf(r),
                 progressText = progressTextOf(r),
@@ -191,7 +174,7 @@ private fun buildRows(
                 posterUrl = f.posterUrl,
                 backdropUrl = resolveLandscapeThumb(f.title, ""),
                 detailLine = if (WatchStore.isFavoriteWatched(f, history)) "已有观看记录" else "收藏后尚未播放",
-                metaLine = joinNonBlank("加入于", formatStamp(f.addedAt))
+                metaLine = joinNonBlank("加入于", TimeFormat.dayStamp(f.addedAt))
             )
         }
 
@@ -210,8 +193,8 @@ private fun buildRows(
                         "共 ${records.distinctBy { it.episodeId }.size} 集"
                     ),
                     metaLine = joinNonBlank(
-                        formatStamp(latest.startedAt),
-                        "累计 ${formatWatchDuration(records.sumOf { it.watchedMs })}"
+                        TimeFormat.dayStamp(latest.startedAt),
+                        "累计 ${TimeFormat.watchDuration(records.sumOf { it.watchedMs })}"
                     ),
                     progressRatio = progressRatioOf(latest),
                     progressText = progressTextOf(latest)

@@ -28,8 +28,8 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build with Gradle
-        run: ./gradlew assembleRelease --stacktrace
+      - name: Verify architecture, run unit tests, and build release
+        run: ./gradlew :app:verifyArchitecture :app:testDebugUnitTest :app:assembleRelease --stacktrace
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v4

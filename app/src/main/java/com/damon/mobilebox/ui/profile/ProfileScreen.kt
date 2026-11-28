@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.damon.mobilebox.core.format.TimeFormat
 import com.damon.mobilebox.data.watch.FavoriteItem
 import com.damon.mobilebox.data.watch.WatchRecord
 import com.damon.mobilebox.data.watch.WatchStore
@@ -86,24 +87,6 @@ private const val MINUTE_MS = 60_000L
 private val WEEKDAY_LABELS = listOf("日", "一", "二", "三", "四", "五", "六")
 
 private fun minutesOf(millis: Long): Float = millis.coerceAtLeast(0L) / MINUTE_MS.toFloat()
-
-/**
- * 精确到分钟的时长文案：不足 1 分钟退化为秒，超过 1 小时拆成「X 小时 Y 分钟」，
- * 避免看两小时显示成「125 分钟」。统计卡片与 [WatchListScreen] 共用这一个口径。
- */
-fun formatWatchDuration(millis: Long): String {
-    // 0 毫秒必须如实显示「0 秒」：旧实现用 coerceAtLeast(1L) 把空分类写成「1 秒」，
-    // 会让「共 1 条剧集记录」看起来凭空多统计了一部电影（用户 17:13 反馈）。
-    if (millis <= 0L) return "0 秒"
-    val seconds = millis / 1000L
-    if (seconds < 1L) return "1 秒"
-    if (seconds < 60L) return "$seconds 秒"
-    val totalMinutes = seconds / 60L
-    if (totalMinutes < 60L) return "$totalMinutes 分钟"
-    val hours = totalMinutes / 60L
-    val minutes = totalMinutes % 60L
-    return if (minutes == 0L) "$hours 小时" else "$hours 小时 $minutes 分钟"
-}
 
 /**
  * 用真实播放记录算统计，界面文案一个字不改。
@@ -358,7 +341,7 @@ fun AllWatchContent(stats: ViewingStats) {
         Spacer(modifier = Modifier.height(10.dp))
         
         Text(
-            formatWatchDuration(stats.totalMillis),
+            TimeFormat.watchDuration(stats.totalMillis),
             fontSize = 26.sp,
             lineHeight = 32.sp,
             fontWeight = FontWeight.Bold,
@@ -420,7 +403,7 @@ private fun CategoryDurationRow(label: String, millis: Long, color: Color) {
             modifier = Modifier.weight(1f)
         )
         Text(
-            formatWatchDuration(millis),
+            TimeFormat.watchDuration(millis),
             fontSize = 12.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
@@ -459,7 +442,7 @@ fun ThisWeekContent(stats: ViewingStats) {
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    formatWatchDuration(stats.weekMillis),
+                    TimeFormat.watchDuration(stats.weekMillis),
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
@@ -518,7 +501,7 @@ fun TodayContent(stats: ViewingStats) {
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    formatWatchDuration(stats.todayMillis),
+                    TimeFormat.watchDuration(stats.todayMillis),
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
@@ -706,14 +689,14 @@ fun HistorySection(
     // 原来这一行只有「片名 · 第1集」，没有任何播放进度；补上「看到 30:12 / 45:00」。
     val latestMeta = latest?.let { rec ->
         val progress = if (rec.positionMs > 0L) {
-            val position = formatMediaTime(rec.positionMs)
+            val position = TimeFormat.clock(rec.positionMs)
             if (rec.durationMs > 0L) {
-                "看到 $position / ${formatMediaTime(rec.durationMs)}"
+                "看到 $position / ${TimeFormat.clock(rec.durationMs)}"
             } else {
                 "看到 $position"
             }
         } else ""
-        val watched = if (rec.watchedMs > 0L) "累计 ${formatWatchDuration(rec.watchedMs)}" else ""
+        val watched = if (rec.watchedMs > 0L) "累计 ${TimeFormat.watchDuration(rec.watchedMs)}" else ""
         listOf(progress, watched).filter { it.isNotBlank() }.joinToString(" · ")
     }.orEmpty()
     ProfileSectionCard(
@@ -857,9 +840,9 @@ fun WatchingSection(
     }.orEmpty()
     val secondary = latest?.let { rec ->
         val progress = if (rec.positionMs > 0L) {
-            val position = formatMediaTime(rec.positionMs)
+            val position = TimeFormat.clock(rec.positionMs)
             if (rec.durationMs > 0L) {
-                "看到 $position / ${formatMediaTime(rec.durationMs)}"
+                "看到 $position / ${TimeFormat.clock(rec.durationMs)}"
             } else {
                 "看到 $position"
             }
