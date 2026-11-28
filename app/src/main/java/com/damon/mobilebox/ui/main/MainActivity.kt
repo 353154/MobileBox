@@ -6,14 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.remember
-import com.damon.mobilebox.core.device.DeviceProfileProvider
 import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.ui.navigation.AppNavigation
 import com.damon.mobilebox.ui.player.PipController
 import com.damon.mobilebox.ui.theme.ThemeManager
 import com.damon.mobilebox.ui.theme.TvBoxTheme
 import dagger.hilt.android.AndroidEntryPoint
-import javax.inject.Inject
 
 /**
  * 移动端主界面
@@ -21,9 +19,6 @@ import javax.inject.Inject
  */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-
-    @Inject
-    lateinit var deviceProfileProvider: DeviceProfileProvider
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

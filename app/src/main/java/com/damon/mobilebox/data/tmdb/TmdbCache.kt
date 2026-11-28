@@ -94,11 +94,6 @@ object TmdbCache {
         meta
     }
 
-    /** 反向查：同名影片可能命中不同 query key，落缓存前先按 tmdbId 复用已缓存的详情。 */
-    fun getById(tmdbId: Int): TmdbMeta? = synchronized(lock) {
-        store.entries[tmdbId.toString()]
-    }
-
     /** 按片名从已缓存的刮削条目中查找（用于观看历史等列表直接取出 16:9 横版 backdrop/剧照）。 */
     fun findByTitle(rawTitle: String): TmdbMeta? {
         val norm = TitleNormalizer.normalize(rawTitle)
