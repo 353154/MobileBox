@@ -160,7 +160,11 @@ val archRules = listOf(
         requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/watch/.*""")),
     ArchitectureRule("kt", Regex("""\bcom\.damon\.mobilebox\.data\.tvbox\b"""),
         "TMDB 元数据层不依赖采集源包，找源编排放 data/source（R15）",
-        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/tmdb/.*"""))
+        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/tmdb/.*""")),
+    // 只盯已经收敛成令牌的那几个色值：别处再写字面量，就等于把「改一处」变回「改七处」。
+    ArchitectureRule("kt", Regex("""(?i)0xFF(?:111418|5A616B|EDF1F7|A9B2C0|1B2028|8E8E93)\b"""),
+        "海报字色与语义色只在 ui/theme 定义，别处引用令牌（R16）",
+        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/theme/")
 )
 
 val verifyArchitecture by tasks.registering {
