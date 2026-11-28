@@ -39,7 +39,11 @@ object TvBoxParser {
         .followSslRedirects(true)
         .build()
 
-    private const val DEFAULT_UA = "okhttp/3.15 (Linux; Android 14; MobileBox)"
+    // 采集源与订阅拉取共用这一个身份。原来写的是 "okhttp/3.15 (… MobileBox)"，
+    // Cloudflare 直接把这类客户端签名判成机器人回 403 challenge：真机上「光速影视」的
+    // ac=list 因此永远拿不到分类树，界面只显示「分类加载失败」。换成普通移动浏览器 UA。
+    private const val DEFAULT_UA =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
     private val AES_DEFAULT_KEY = "258258tvboxlive!".toByteArray(StandardCharsets.UTF_8)
     private val AES_DEFAULT_IV  = "1234567890abcdef".toByteArray(StandardCharsets.UTF_8)
 
