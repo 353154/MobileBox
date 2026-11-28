@@ -115,6 +115,15 @@ dependencies {
 
     // JVM 单元测试：只测纯逻辑（时间格式、路由编解码、解析器、匹配算法）
     testImplementation(libs.junit)
+
+    // 仪器化测试：跑在真机上，补 JVM 测不了的两类东西 —— 依赖 Android API 的解析
+    // （android.util.Xml / Uri / gzip 流）与「点了界面还在不在」。命令见 engineering/RULES.md。
+    // CI 不跑（runner 上没有设备），只做本地回归。
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.uiautomator)
+    androidTestImplementation(libs.okhttp.mockwebserver)
 }
 
 // ---------------------------------------------------------------------------

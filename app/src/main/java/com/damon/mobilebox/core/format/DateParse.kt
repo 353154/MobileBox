@@ -25,12 +25,26 @@ object DateParse {
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
     )
 
+    /**
+     * 每种格式认得的字符串形状，逐条与 [epgFormats] 对齐。
+     *
+     * `SimpleDateFormat` 默认宽松：`yyyyMMddHHmmss` 去解析 `2026-01-28 16:00:00` 会「成功」，
+     * 把负号当成负的月/日，归一化成一个 2025-11-30 的乱值，于是带连字符的节目单整条错位。
+     * 先按形状筛，再交给宽松解析器，序号 1 的格式就不会抢走本该归序号 3 的时间。
+     */
+    private val epgShapes = listOf(
+        Regex("""\d{14}\s+\S+"""),
+        Regex("""\d{14}(\s+\S+)?"""),
+        Regex("""\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}""")
+    )
+
     /** 逐个格式尝试解析；全部失败返回 null（调用方据此丢弃该条节目，不猜时间）。 */
     fun epgTime(raw: String?): Long? {
         if (raw.isNullOrBlank()) return null
         val text = raw.trim()
         val zone = TimeZone.getDefault()
-        for (format in epgFormats) {
+        for ((index, format) in epgFormats.withIndex()) {
+            if (!epgShapes[index].matches(text)) continue
             try {
                 val parsed = synchronized(format) {
                     // 同进程更换时区后，无后缀时间仍按当前本地时区解析。

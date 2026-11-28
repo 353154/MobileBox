@@ -22,3 +22,27 @@
 ## 编译期闸门
 
 `:app` 打开 `kotlinOptions.allWarningsAsErrors`（B18）。Kotlin 告警在新代码里首次出现就构建失败，不再靠人工清理；反例验证时一个未使用的局部变量即失败并报出文件与行号。依赖升级带来的新废弃 API 会因此阻断构建——先修或先加 `@Suppress` 并写明原因，不要为了过闸门关掉整个开关。
+
+## 仪器化测试（真机回归）
+
+JVM 单测跑在电脑上，碰不到 `android.util.Xml`、`Uri`、DataStore 和真实触摸；这些只能用仪器化测试补。命令：
+
+```
+./gradlew :app:connectedDebugAndroidTest    # 需要插着设备；8 个用例实测 1–2 分钟
+```
+
+CI 不跑这一层（runner 上没有设备），它是本地回归工具，不是发布闸门。
+
+四条约束，都是踩过的：
+
+1. **界面冒烟走 UiAutomator，不走 Espresso / Compose ui-test。** 本机是 API 37，Espresso 3.5/3.6 的 `Espresso.onIdle` 会反射 `InputManager.getInstance()`，该方法已从新 SDK 移除，一调就崩。UiAutomator 走无障碍树 + 真实触摸注入，和 idling 机制无关。
+2. **不要写「等界面静止」的断言。** 首页、搜索页、人物页常驻 `rememberInfiniteTransition`（Ken Burns、shimmer），等 idle 就永远等不到。用「元素在不在无障碍树里」判断，而不是截图比对或 `waitForIdle`。
+3. **断言结构，不断言数据。** 网络内容随时会变；这里守的是「点了之后界面还在、导航没坏」。
+4. **懒加载列表里的行要先滚到再断言。** 设置页是 `LazyColumn`，没滚到的行不在合成树里，无障碍树也找不到，直接 `findObject` 拿到 null。
+
+两条硬要求，「忘了就出事故」的那种：
+
+- **一台手机只留一条 adb 通道。** 手机同时开着 USB 与无线调试时，`adb devices` 会列出两条同序列号的 transport，AGP 会把它当成两台设备轮流跑，表现为「8 个用例很久跑不完」，或者跑到一半 USB 一抖动就整体失败（`DeviceException: No connected devices!`）。跑之前 `adb devices -l` 看一眼，重复的就 `adb disconnect <ip>:5555`；USB 不稳时反过来只留无线通道也能跑通。
+- **不许让测试卸载应用。** `connectedAndroidTest` 默认在结束时把 app 与 test 两个 APK 一起卸载，连 `/data/data` 一起删——真机上就是订阅、观看历史、追剧全部归零。`gradle.properties` 里的 `android.injected.androidTest.leaveApksInstalledAfterRun=true` 就是防这个的，不要删。
+
+新增仪器化用例时，优先补 JVM 覆盖不到的分支（Android API 依赖、跨页面导航），不要把纯逻辑搬到这里——那类东西用 `src/test` 更快、还能进 CI。

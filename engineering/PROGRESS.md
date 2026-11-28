@@ -151,7 +151,7 @@ B14 和 B20 把海报字色、海报底板与次要中性灰收成了令牌，�
 
 ## B24 · 真机验收与采集源 User-Agent
 
-真机（OnePlus 13s / CPH2723，Android 14，1216×2640）装上 Debug 构建逐项验收。安装一律 `adb install -r`，用户已有的订阅、观看历史、搜索历史均在，冷启动后仍在。
+真机（OnePlus 13s / CPH2723，Android 17 / API 37，1216×2640）装上 Debug 构建逐项验收。安装一律 `adb install -r`，用户已有的订阅、观看历史、搜索历史均在，冷启动后仍在。（原文写的是 Android 14，那是从 UA 字符串抄的；`ro.build.version.sdk` 实测为 37，B27 订正。）
 
 **代码改动只有一处：`TvBoxParser.DEFAULT_UA`。** 验收换站时发现「光速影视」的分类标签页稳定报「分类加载失败」，重试无效。命令行复现：同一个 `?ac=list` 地址，带应用原来的 `okhttp/3.15 (… MobileBox)` 返回 `HTTP 403` + `cf-mitigated: challenge`（Cloudflare 机器人挑战），带普通浏览器 UA 返回 44 个分类的完整 JSON。改成移动浏览器 UA 后重新装机：
 
@@ -210,17 +210,38 @@ B24 的逐帧实测把 A-6 收敛到只剩一个选择：要不要把启动窗�
 
 验证：仅决策与文档，未改代码；架构检查 13 条与 71 个 JVM 测试保持通过（本批无改动，未重跑构建）。
 
-## 本轮收敛状态（B16–B26）
+## B27 · 仪器化测试网（真机回归）与 D-8 修复
 
-无人值守能做完的部分到此为止：死代码与死接口清完，编译器告警变成构建失败，已收敛的色值有了规则兜底，纯逻辑的 JVM 基线覆盖到采集源详情转线路与直播源解析；D-11 的续集合并已按决定修正（B23）；真机验收把 A-1、A-2、A-4、D-1、D-3、D-6、D-11 走完（B24），补上 TMDB 凭据后首页、TMDB 搜索、详情找源、人物页、首页快照也逐一验过（B25），并由此修掉了采集源的 User-Agent（B24）。再往下每一项都需要工程之外的信息或验收：
+B26 之后，每一项「需要验收才能动」的待办都卡在同一个缺口：没有真机测试网。这一批把它补上，第一轮就收回利息——抓到一个 JVM 单测看不见的数据 bug。
+
+**新增测试层**（`app/src/androidTest`，8 个用例，本地 54 秒跑完）：
+
+- `EpgXmltvInstrumentedTest`（4 个）：XMLTV 解析的顺序、重复时段去重、坏数据丢弃与 `display-name` 别名命中；带连字符与紧凑两种时间写法；`.gz` 解压分支；HTTP 503 走失败而不是返回空表。用 `MockWebServer` 喂内容，不碰外网。这些分支 JVM 永远测不到，解析入口是 `android.util.Xml`。
+- `ShellSmokeTest`（4 个）：四个底部 Tab 各自的地标文字、快速来回切换后外壳仍在、设置页主题弹窗能开能取消、我的页三个区块在。断言的是「结构还在」，不是「数据对不对」。
+
+工具选择踩了一次坑：先按惯例用 Espresso + Compose ui-test，四个界面用例全崩在 `Espresso.onIdle` 反射 `InputManager.getInstance()`——本机 API 37 已移除该方法。换成 UiAutomator（无障碍树 + 真实触摸注入）后全绿，单测依赖改为 `androidx.test.ext.junit` / `runner` / `uiautomator`。第二个坑：设置页是 `LazyColumn`，主题行排在所有订阅条目之后，没滚到就不在合成树里，`findObject` 直接拿到 null；补了 `revealSettingRow`，先滚再断言。
+
+**由此抓到的真 bug（D-8）**：`SimpleDateFormat` 默认宽松，紧凑格式 `yyyyMMddHHmmss` 能把 `2026-01-28 16:00:00`「成功」解析成 2025-11-30 22:08，整张节目单因此错位。修法是给每条格式配一个形状正则，先筛形状再交给宽松解析：原有三种写法仍全部接受（不误拒历史数据），紧凑写法照旧按本地时区。锁定靠仪器化用例 2 个 + JVM 用例 5 个（`DateParseEpgTimeTest`），JVM 单测总数 71 → 76。
+
+**数据安全**：第一次跑 `connectedAndroidTest` 时，AGP 按默认行为把 app 与 test 两个 APK 一起卸载，真机 `/data/data` 连观看历史一起被删（历史 12 → 2 条，订阅由 `BuildConfig.DEFAULT_SUB_URL` 自动恢复）。已在 `gradle.properties` 加 `android.injected.androidTest.leaveApksInstalledAfterRun=true`，之后每次跑完都回真机核对数据仍在。这条写进了 RULES 的仪器化硬要求。
+
+**另一处环境坑**：手机同时开着 USB 与无线调试，`adb devices` 出现两条同序列号 transport，AGP 会把 8 个用例拖成十几分钟，USB 一抖动还整体失败（`DeviceException: No connected devices!`）。只留一条通道后 54 秒跑完；USB 掉线时改用无线通道同样能跑。
+
+顺带订正一处事实：B24 头行把本机写成 Android 14，那是从 UA 串抄来的；`ro.build.version.sdk` 是 37（Android 17），Espresso 崩溃正是这个版本差异造成的。
+
+验证：`./gradlew :app:connectedDebugAndroidTest` 8/8 通过（BUILD SUCCESSFUL，54s，真机 CPH2723 / API 37）；`:app:testDebugUnitTest` 76 个用例通过；`verifyArchitecture` 13 条通过。
+
+## 本轮收敛状态（B16–B27）
+
+无人值守能做完的部分到此为止：死代码与死接口清完，编译器告警变成构建失败，已收敛的色值有了规则兜底，纯逻辑的 JVM 基线覆盖到采集源详情转线路与直播源解析，JVM 测不到的那部分（`android.util.Xml`、gzip、真实触摸）由 B27 的 8 个仪器化用例兜住；D-11 的续集合并已按决定修正（B23）；真机验收把 A-1、A-2、A-4、D-1、D-3、D-6、D-11 走完（B24），补上 TMDB 凭据后首页、TMDB 搜索、详情找源、人物页、首页快照也逐一验过（B25），并由此修掉了采集源的 User-Agent（B24）。再往下每一项都需要工程之外的信息或验收：
 
 | 剩余项 | 卡在哪 |
 | :--- | :--- |
 | TMDB 双线路切换 | 需要人为把主线路打挂才能观测冷却与切换，本轮未做 |
 | 清订阅后搜索结果 | 未在真机执行：会删掉真机上的真实订阅且不可恢复 |
-| A-3 | 详情、播放器、主页容器、TMDB 仓库的职责拆分：没有仪器化测试网，单批改动无法自证不回归 |
+| A-3 | 详情、播放器、主页容器、TMDB 仓库的职责拆分：B27 已备好真机测试网（外壳 4 个 + XMLTV 4 个），但详情页与播放器仍在网外 |
 | A-5 余项 | 浅色主题已用真机截图核对观感；剩余重复色是各页面的浅色主题底色/字色，逐处语义需人工确认，收益递减 |
 | D-2 | 缓存生命周期合并：要先证明各套键与失效条件同义，否则会改坏离线首帧 |
-| D-7 / D-8 / D-10 | 需要真实订阅样本或产品口径（示例流回退、EPG 宽松时间、集数推断） |
+| D-7 / D-10 | 需要真实订阅样本或产品口径（示例流回退、集数推断）；D-8 已在 B27 修复 |
 | D-9 | 是否移除已无注入点的 Hilt/KSP，属于技术栈决定 |
-| T-1 余项 | XMLTV 节目单解析依赖 `android.util.Xml`，JVM 单测跑不了；订阅结构解析的入口是网络函数，私有解析函数需先定可测边界 |
+| T-1 余项 | 订阅结构解析的入口是网络函数，私有解析函数需先定可测边界；`resolveRelativeUrl` 的相对路径分支仍只能靠真机。XMLTV/gzip 与界面冒烟已由 B27 的仪器化用例补上 |

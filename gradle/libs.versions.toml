@@ -15,6 +15,9 @@ media3 = "1.3.1"
 okhttp = "4.12.0"
 gson = "2.10.1"
 junit = "4.13.2"
+androidxTestJunit = "1.2.1"
+androidxTestRunner = "1.6.2"
+uiautomator = "2.3.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -54,6 +57,15 @@ gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 
 # JVM 单元测试（纯逻辑：解析、匹配、格式化、路由编解码）
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+# 仪器化测试：真机上的 Compose 界面冒烟与依赖 Android API 的解析分支
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestJunit" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
+# 界面冒烟走 UiAutomator（无障碍 + 真实触摸注入），不走 Espresso/Compose-ui-test：
+# 这台机器是 API 37，Espresso 3.5/3.6 的 Espresso.onIdle 会反射调用已被移除的
+# InputManager.getInstance()，任何基于 Espresso idling 的用例都会直接崩。
+androidx-test-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
+okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
