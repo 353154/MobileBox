@@ -32,15 +32,32 @@ class WatchStoreSameWorkTest {
 
     @Test
     fun shortPrefixDifferenceIsToleratedWithinSixChars() {
-        // 现行规则：前缀关系且长度差 ≤ 6 视为同一部（用于「剧名+副标题」这类源站变体）
+        // 前缀关系且多出来的部分是分集/进度写法时视为同一部（源站常把集数写进标题）
         assertTrue(WatchStore.isSameWork("1", "漫长的季节 第1集", "2", "漫长的季节"))
+        assertTrue(WatchStore.isSameWork("1", "繁花 更新至12集", "2", "繁花"))
+        assertTrue(WatchStore.isSameWork("1", "歌手 第3期", "2", "歌手"))
     }
 
     @Test
-    fun sequelIsCurrentlyMergedIntoItsOriginal() {
-        // 现行「前缀 + 长度差 ≤ 6」规则会把续集并进正传。这是已知副作用，
-        // 改动会影响历史与追剧的合并结果，需要单独决定（D-11），本批只把现状钉住。
-        assertTrue(WatchStore.isSameWork("1", "流浪地球", "2", "流浪地球2"))
+    fun editionTailsStillMerge() {
+        // 同片的不同版别写法（清晰度、完整版这类已被归一化剥掉，这里剩下的版别与音轨词单独认）
+        assertTrue(WatchStore.isSameWork("1", "流浪地球 加长版", "2", "流浪地球"))
+        assertTrue(WatchStore.isSameWork("1", "流浪地球 导演版", "2", "流浪地球"))
+        assertTrue(WatchStore.isSameWork("1", "流浪地球 国语", "2", "流浪地球"))
+    }
+
+    @Test
+    fun sequelIsNotMergedIntoItsOriginal() {
+        // D-11：多出来的部分是续集编号，不是集数也不是版别，必须算另一部作品。
+        assertFalse(WatchStore.isSameWork("1", "流浪地球", "2", "流浪地球2"))
+        // 带空格的写法归一化后同样只剩数字，不能靠空格绕过去
+        assertFalse(WatchStore.isSameWork("1", "流浪地球", "2", "流浪地球 2"))
+    }
+
+    @Test
+    fun differentTitlesThatShareAPrefixAreNotMerged() {
+        // 归一化后一个是另一个的前缀、长度差也在 6 以内，但多出来的部分是片名本身
+        assertFalse(WatchStore.isSameWork("1", "雪中", "2", "雪中悍刀行"))
     }
 
     @Test

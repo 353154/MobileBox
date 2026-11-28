@@ -217,13 +217,39 @@ object WatchStore {
         val noYearB = TitleNormalizer.stripTrailingYear(normB)
         if (noYearA.isNotEmpty() && noYearA == noYearB) return true
         if (noYearA.isNotEmpty() && noYearB.isNotEmpty()) {
-            if (noYearA.startsWith(noYearB) || noYearB.startsWith(noYearA)) {
-                val diff = kotlin.math.abs(noYearA.length - noYearB.length)
-                if (diff <= 6) return true
+            val aIsLonger = noYearA.length >= noYearB.length
+            val longer = if (aIsLonger) noYearA else noYearB
+            val shorter = if (aIsLonger) noYearB else noYearA
+            if (longer.startsWith(shorter)) {
+                val tail = longer.removePrefix(shorter)
+                if (tail.length <= MAX_VARIANT_TAIL && isEpisodeOrEditionTail(tail)) return true
             }
         }
         return false
     }
+
+    /** 前缀之后允许的最大长度差；再长就不是「同一部的分集/版别写法」了。 */
+    private const val MAX_VARIANT_TAIL = 6
+
+    /** 分集/进度写法：「第1集」「12集全」「更新至08」「第3期」。 */
+    private val EPISODE_TAIL = Regex("""\d+\s*[集话期回]|更新至""")
+
+    /** 同片的不同版别写法：清晰度与「完整版/抢先版」这类已被归一化剥掉，这里只管剩下的版别与音轨词。 */
+    private val EDITION_TAIL = listOf(
+        "加长", "导演版", "导演剪辑", "重制", "重剪", "特别版",
+        "国语", "粤语", "双语", "字幕"
+    )
+
+    /**
+     * 前缀容差只用来吸收「同一部作品的分集与版别写法」，**不能把续集并进正传**：
+     * 「流浪地球2」多出来的是续集编号，「雪中悍刀行」多出来的是另一个片名，
+     * 两者都不是集数也不是版别，必须算作另一部作品。
+     *
+     * 这条判据直接影响观看历史、追剧清单与详情缓存的合并结果，改之前先改
+     * `WatchStoreSameWorkTest` 并说明原因。
+     */
+    private fun isEpisodeOrEditionTail(tail: String): Boolean =
+        EPISODE_TAIL.containsMatchIn(tail) || EDITION_TAIL.any { tail.contains(it) }
 
     /** 判断追剧清单中的某部影片是否已有观看历史（不含直播）。 */
     fun isFavoriteWatched(favorite: FavoriteItem, history: List<WatchRecord>): Boolean =
