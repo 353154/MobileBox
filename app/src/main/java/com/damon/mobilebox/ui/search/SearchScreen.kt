@@ -114,6 +114,7 @@ import com.damon.mobilebox.ui.components.posterParallax3D
 import com.damon.mobilebox.ui.main.TmdbApiKeyConfigDialog
 import com.damon.mobilebox.ui.main.TmdbKeyGuideDialog
 import com.damon.mobilebox.ui.theme.MotionTokens
+import com.damon.mobilebox.ui.theme.MutedInkColor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -381,7 +382,7 @@ fun SearchScreen(
                 }
 
                 val searchBarBg = if (isLight) Color(0xFFF2F2F7) else scheme.surfaceVariant.copy(alpha = 0.65f)
-                val hintSecondary = Color(0xFF8E8E93)
+                val hintSecondary = MutedInkColor
 
                 TextField(
                     value = keyword,
@@ -810,7 +811,7 @@ private fun SearchSourceSelectorBar(
         Text(
             text = "搜索来源",
             fontSize = 12.sp,
-            color = Color(0xFF8E8E93),
+            color = MutedInkColor,
             fontWeight = FontWeight.Medium
         )
         SearchModePill(
@@ -841,7 +842,7 @@ private fun SearchModePill(
     val targetContentColor = if (selected) {
         if (isLight) Color.White else Color.Black
     } else {
-        Color(0xFF8E8E93)
+        MutedInkColor
     }
     val containerColor by animateColorAsState(
         targetValue = targetContainerColor,

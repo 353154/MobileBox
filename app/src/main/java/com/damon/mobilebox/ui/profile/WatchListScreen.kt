@@ -78,6 +78,7 @@ import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.StandardDialog
 import com.damon.mobilebox.core.model.VideoDetailData
 import com.damon.mobilebox.ui.theme.MotionTokens
+import com.damon.mobilebox.ui.theme.MutedInkColor
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -426,7 +427,7 @@ fun WatchListScreen(
                         text = "共 ${rows.size} 条",
                         fontSize = 12.sp,
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = Color(0xFF8E8E93),
+                        color = MutedInkColor,
                         fontWeight = FontWeight.Normal
                     )
                     if (rows.isNotEmpty()) {
@@ -554,7 +555,7 @@ private fun WatchListRowItem(
                 Text(
                     text = row.metaLine,
                     fontSize = 11.sp,
-                    color = Color(0xFF8E8E93),
+                    color = MutedInkColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -567,7 +568,7 @@ private fun WatchListRowItem(
                         color = if (row.progressRatio != null) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            Color(0xFF8E8E93)
+                            MutedInkColor
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -583,7 +584,7 @@ private fun WatchListRowItem(
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "删除",
-                        tint = Color(0xFF8E8E93),
+                        tint = MutedInkColor,
                         modifier = Modifier.size(18.dp)
                     )
                 }

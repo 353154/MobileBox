@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.damon.mobilebox.data.tmdb.TmdbMeta
+import com.damon.mobilebox.ui.theme.PosterFallbackColor
 import com.damon.mobilebox.ui.theme.PosterInk
 import com.damon.mobilebox.ui.theme.PosterTextColors
 import kotlin.math.abs
@@ -150,8 +151,8 @@ fun HeroPosterPager(
                     contentDescription = entry.title,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopCenter,
-                    placeholder = ColorPainter(Color(0xFF1B2028)),
-                    error = ColorPainter(Color(0xFF1B2028)),
+                    placeholder = ColorPainter(PosterFallbackColor),
+                    error = ColorPainter(PosterFallbackColor),
                     modifier = Modifier.fillMaxSize()
                 )
 

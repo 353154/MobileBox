@@ -122,6 +122,7 @@ import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.homeTextColors
 import com.damon.mobilebox.ui.components.posterParallax3D
 import com.damon.mobilebox.ui.theme.MotionTokens
+import com.damon.mobilebox.ui.theme.PosterFallbackColor
 import com.damon.mobilebox.ui.theme.PosterTextColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -933,7 +934,7 @@ private fun PosterTile(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .posterParallax3D(12.dp)
-                .background(Color(0xFF1B2028))
+                .background(PosterFallbackColor)
         ) {
             // 海报缺失 / 挂掉时用占位图顶上，避免留一块纯色板
             PosterImage(
@@ -1035,7 +1036,7 @@ private fun WeeklyTrendRowSection(
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
                             .posterParallax3D(12.dp)
-                            .background(Color(0xFF1B2028))
+                            .background(PosterFallbackColor)
                     ) {
                         PosterImage(
                             url = entry.backdropUrl.ifBlank { entry.posterUrl },
@@ -1219,7 +1220,7 @@ private fun TopicCollectionCard(
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF1B2028))
+                            .background(PosterFallbackColor)
                     ) {
                         PosterImage(
                             url = item.backdropUrl.ifBlank { item.posterUrl },
@@ -1309,7 +1310,7 @@ private fun PopularPeopleRowSection(
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF1B2028))
+                            .background(PosterFallbackColor)
                     ) {
                         PosterImage(
                             url = person.profileUrl,
@@ -1707,7 +1708,7 @@ private fun GenreBrowsePillCard(
                         .width(35.dp)
                         .height(48.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF1B2028))
+                        .background(PosterFallbackColor)
                 ) {
                     PosterImage(
                         url = p0.posterUrl,
