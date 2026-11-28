@@ -19,8 +19,9 @@ object TmdbMatcher {
     const val ACCEPT_SCORE = 45
 
     /**
-     * 类型推断。订阅源的分类名是最可靠信号（「国产剧」「动漫」「纪录片」），
-     * 副标题里带「集」也算剧集。都判断不出来时按电影处理 —— 电影比例更高。
+     * 类型推断。订阅源的分类名是最可靠信号（「国产剧」「动漫」「纪录片」）；
+     * 只看分类与副标题里是否出现下表关键词，都没有时按电影处理 —— 电影比例更高。
+     * 副标题出现「更新至 12 集」这类集数并不参与判断，改为剧集需要真实样本再定。
      */
     fun guessType(category: String, subtitle: String = ""): String {
         val c = category + subtitle

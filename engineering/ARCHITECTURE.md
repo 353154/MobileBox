@@ -12,6 +12,17 @@
 
 清除订阅时，仓库清理数据状态，发起操作的页面负责重置搜索结果。R12 检查数据包对应用 UI 包的直接引用。共享模型和部分偏好仍引用 Compose Runtime。
 
+当前包级依赖（按 import 统计，无环）：
+
+| 包 | 依赖 |
+| :--- | :--- |
+| `data/tmdb` | `core/text`、`data/settings` |
+| `data/tvbox` | `core/format`、`core/model` |
+| `data/watch` | `core/model`、`core/text` |
+| `data/source` | `core/model`、`core/text`、`data/tmdb`、`data/tvbox` |
+| `ui` | 上述数据包与 `core/format`、`core/model` |
+| `MobileBoxApp` | `data/search`、`data/settings`、`data/tmdb`、`data/watch` |
+
 TMDB 和播放器从 `data/settings` 读取地区、密钥和播放开关。`MobileBoxApp` 将密钥生效通知接到仓库，由仓库重置鉴权及线路状态。观影数据仍使用 `TmdbMatcher` 做标题匹配。
 
 导航和详情仍通过 `TvBoxRepository.selectedDetail` 全局槽传递已解析线路，并按 ID 查其他候选。关联的首帧和恢复验证见 D-6、D-7。
