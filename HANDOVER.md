@@ -1093,7 +1093,7 @@ B 层全透明、时间轴行、X/IG 跳转全部未动。待入库文件复核�
 - **修复方案**：
   - **同层原子渲染**：将模糊延展层（`DstIn` 渐变遮罩 + `RenderEffect.createBlurEffect`）直接内嵌到 `HeroPosterPager` 的每一个 `page` Item 内部，与清晰海报置于同一 `Box` 容器中。
   - **原生边界裁剪**：外层容器统一添加 `.clipToBounds()`，随 Compose Pager 原生引擎原子平移，根绝多组件手动位移的时间差与跨组件层级叠压。
-  - `HeroBlurBackdrop` 标记为 `@Deprecated` 占位，保持向后兼容。
+  - `HeroBlurBackdrop` 标记为 `@Deprecated` 占位，保持向后兼容（2026-11-28 架构治理 B16 确认已无调用方，占位函数已删除）。
 - **涉及文件**：
   - `app/src/main/java/com/damon/mobilebox/ui/components/HeroCarousel.kt`
   - `app/src/main/java/com/damon/mobilebox/ui/main/TmdbHomeContent.kt`

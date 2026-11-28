@@ -49,7 +49,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
@@ -59,6 +58,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -88,7 +89,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import com.damon.mobilebox.ui.player.findActivity
@@ -117,7 +117,6 @@ import com.damon.mobilebox.ui.components.ModernBackgroundContainer
 import com.damon.mobilebox.ui.components.LocalParallaxAngles
 import com.damon.mobilebox.ui.components.LocalParallaxEnabled
 import com.damon.mobilebox.ui.components.rememberParallaxAngles
-import com.damon.mobilebox.ui.components.animateItem
 import com.damon.mobilebox.ui.components.horizontalScrollFadingEdge
 import com.damon.mobilebox.ui.components.LiveStreamPreview
 import com.damon.mobilebox.ui.components.BingWallpaperBackdrop
@@ -162,7 +161,6 @@ fun AnimatedMainScreen(
     onNavigateToTmdbDetail: (TmdbMeta) -> Unit = {},
     onNavigateToTmdbSection: (String, String) -> Unit = { _, _ -> },
     onNavigateToPerson: (Int, String) -> Unit = { _, _ -> },
-    onNavigateToSearch: () -> Unit = {},
     onNavigateToWatchList: (WatchListType) -> Unit = {}
 ) {
     val safeInitialPage = initialPage.coerceIn(0, 4)
@@ -171,14 +169,9 @@ fun AnimatedMainScreen(
     val context = LocalContext.current
 
     // 首页滚动状态提升到这里（而不是留在 TmdbHomeContent 内部）：
-    // 底部导航栏要靠它判断「现在是不是压在海报上」。顺带的好处是切 Tab 再回来，
-    // 首页的滚动位置还在。
+    // 切 Tab 再回来时首页的滚动位置还在。底部导航栏不读它——导航材质已固定，
+    // 不再按滚动深度切换。
     val homeScrollState = rememberScrollState()
-    val homeHeroHeightPx = with(LocalDensity.current) {
-        (LocalConfiguration.current.screenHeightDp.dp * HERO_SCREEN_FRACTION)
-            .coerceIn(480.dp, 780.dp)
-            .toPx()
-    }
 
     // 从详情页 / 观影列表返回时，home 会被 NavHost 重新组合，`rememberPagerState` 自带的
     // saveable 恢复并不总能命中，实测会落回第 0 页（首页）。这里以上层保存的 Tab 为准
@@ -241,11 +234,7 @@ fun AnimatedMainScreen(
                                             // 本 Pager 已关闭用户滑动，底部导航语义下应为瞬时切换。
                                             pagerState.scrollToPage(index)
                                         }
-                                    },
-                                    // 首页的滚动状态由这里持有：底部导航栏要读它决定
-                                    // 「透明压在海报上」还是「白底」。
-                                    homeScrollState = homeScrollState,
-                                    heroHeightPx = homeHeroHeightPx
+                                    }
                                 )
                             }
                         }
@@ -1140,7 +1129,7 @@ fun ModernSettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.HelpOutline,
+                                    imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                                     contentDescription = "如何获取 TMDB Key",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(14.dp)
@@ -1876,7 +1865,7 @@ fun AboutAppDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.weight(1f)
                     )
                     Icon(
-                        imageVector = Icons.Default.OpenInNew,
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = "访问 GitHub",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
@@ -1929,7 +1918,7 @@ fun TmdbApiKeyConfigDialog(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.HelpOutline,
+                    imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
@@ -2118,7 +2107,7 @@ fun TmdbKeyGuideDialog(onDismiss: () -> Unit) {
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.OpenInNew,
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -2161,11 +2150,7 @@ private val NavBarShape = RoundedCornerShape(NavBarCorner)
 @Composable
 fun AnimatedBottomNavigationBar(
     selectedIndex: Int,
-    onTabSelected: (Int) -> Unit,
-    /** 首页滚动状态；保留参数签名兼容调用方。 */
-    homeScrollState: ScrollState? = null,
-    /** 首页海报高度（px）；保留参数签名兼容调用方。 */
-    heroHeightPx: Float = 0f
+    onTabSelected: (Int) -> Unit
 ) {
     // 左侧胶囊承载 主页(0) / 直播(2) / 我的(3) / 设置(4)，右侧独立圆形按钮直达 搜索(1)
     val capsuleTabs = remember {

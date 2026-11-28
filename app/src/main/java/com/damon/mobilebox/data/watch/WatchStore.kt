@@ -144,8 +144,7 @@ object WatchStore {
     private fun decodeDetailCache(json: String?): List<VideoDetailData> =
         if (json.isNullOrBlank()) emptyList()
         else try {
-            @Suppress("UNCHECKED_CAST")
-            (gson.fromJson<List<VideoDetailData>>(json, detailCacheType) as? List<VideoDetailData>)
+            gson.fromJson<List<VideoDetailData>>(json, detailCacheType)
                 .orEmpty()
                 .filter { it.routes.isNotEmpty() }
         } catch (_: Exception) {
@@ -235,8 +234,7 @@ object WatchStore {
     private fun decodeFavorites(json: String?): List<FavoriteItem> =
         if (json.isNullOrBlank()) emptyList()
         else try {
-            @Suppress("UNCHECKED_CAST")
-            (gson.fromJson<List<FavoriteItem>>(json, favoriteType) as? List<FavoriteItem>).orEmpty()
+            gson.fromJson<List<FavoriteItem>>(json, favoriteType).orEmpty()
         } catch (_: Exception) {
             emptyList()
         }
@@ -244,8 +242,7 @@ object WatchStore {
     private fun decodeHistory(json: String?): List<WatchRecord> =
         if (json.isNullOrBlank()) emptyList()
         else try {
-            @Suppress("UNCHECKED_CAST")
-            val raw = (gson.fromJson<List<WatchRecord>>(json, historyType) as? List<WatchRecord>).orEmpty()
+            val raw = gson.fromJson<List<WatchRecord>>(json, historyType).orEmpty()
             normalizeHistory(raw)
         } catch (_: Exception) {
             emptyList()

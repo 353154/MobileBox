@@ -185,8 +185,7 @@ private fun buildViewingStats(history: List<WatchRecord>): ViewingStats {
 @Composable
 fun ProfileScreen(
     stats: ViewingStats? = null,
-    onOpenList: (WatchListType) -> Unit = {},
-    onOpenSettings: () -> Unit = {}
+    onOpenList: (WatchListType) -> Unit = {}
 ) {
     // 收藏与历史都来自 WatchStore 的共享 StateFlow：详情页点完「追剧」回到本页即刻可见，
     // 重启后也在。stats 保留为可空覆盖入口，正常业务不传，一律由真实历史推导。

@@ -1222,7 +1222,7 @@ fun MobileVideoPlayer(
                 if (loadingHint != null && !hasFirstFrame) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = loadingHint ?: "",
+                        text = loadingHint,
                         color = Color.White.copy(alpha = 0.82f),
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
@@ -2091,8 +2091,9 @@ fun MobileVideoPlayer(
                             // 同 AnimatedMainScreen：按「分组 + 频道名」判当前台。
                             // 原来还带了 url 比对，而不同频道共用同一条主线路时（CGTN 三台），
                             // 一条 url 会点亮整个抽屉里的多个频道。
-                            val isCurrent = channel.name == currentChannel?.name &&
-                                channel.group == currentChannel?.group
+                            val isCurrent = currentChannel != null &&
+                                channel.name == currentChannel.name &&
+                                channel.group == currentChannel.group
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.04f),

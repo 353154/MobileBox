@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -106,7 +105,6 @@ private fun TmdbMeta.heroImageUrl(): String =
 fun HeroPosterPager(
     entries: List<TmdbMeta>,
     pagerState: PagerState,
-    height: Dp,
     fadeFromPx: Float = 0f,
     fadeToPx: Float = 0f,
     zoom: () -> Float = { 0f }
@@ -214,25 +212,6 @@ fun HeroPosterPager(
 }
 
 /**
- * 历史兼容：模糊接管层已直接内嵌至 [HeroPosterPager] 内部与清晰海报同页原子渲染。
- * 外部不再需要单独调用此方法，保留空实现以兼容旧调用方。
- */
-@Deprecated("已整合至 HeroPosterPager 内部原子渲染")
-@Composable
-fun HeroBlurBackdrop(
-    entries: List<TmdbMeta>,
-    pagerState: PagerState,
-    fadeFromPx: Float,
-    fadeToPx: Float,
-    decayFromPx: Float = 0f,
-    decayToPx: Float = 0f,
-    modifier: Modifier = Modifier,
-    decayAlpha: Float = 0.42f
-) {
-    // No-op
-}
-
-/**
  * A 层之三：整屏轻柔氛围衬底。
  *
  * 仅加极薄一层柔光暗度（0.14 ~ 0.24），保证白字清晰可读的同时，
@@ -292,7 +271,7 @@ fun HeroHeadline(
 
     Column(modifier = modifier.graphicsLayer { alpha = fadeAlpha().coerceIn(0f, 1f) }) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
-            // 与 HeroBlurBackdrop 一致：用 key(entryIdx) 预驻当前页与左右相邻页，
+            // 与 Pager 相邻页同一手法：用 key(entryIdx) 预驻当前页与左右相邻页，
             // 避免滑过 50% 中点时两个 HeadlineBody 槽位互换 entry 导致 HeroTitle 的 ready 重置闪烁！
             for (page in pageRange) {
                 val entryIdx = Math.floorMod(page, count)

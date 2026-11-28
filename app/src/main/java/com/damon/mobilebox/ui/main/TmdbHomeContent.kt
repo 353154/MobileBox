@@ -198,8 +198,8 @@ private const val AUTO_PLAY_MS = 5_000L
  * **层级模型沿用详情页（用户 22:04 定义，22:19 补充背景与遮罩）**：
  *  · A 层 = 固定不动的视觉底层，三块自下而上：
  *      1. 大海报（`HeroPosterPager`）：不位移、不淡出，滚动只放大 1.0 → 1.06；
- *      2. 海报的模糊延续（`HeroBlurBackdrop`）：同一张 backdrop 全屏高斯模糊，
- *         用竖向 alpha 遮罩从 0 渐到 1 —— **标题/简介下方不再是纯黑**；
+ *      2. 海报的模糊延续：同一张 backdrop 全屏高斯模糊，用竖向 alpha 遮罩从 0 渐到 1，
+ *         由 `HeroPosterPager` 在每页内部完成 —— **标题/简介下方不再是纯黑**；
  *      3. 整屏压暗（`HomeScrim`）：海报区压到 0.86，榜单区回落到 0.56 让模糊纹理透出来。
  *  · 遮罩层 = `colorScheme.surface`，alpha 随滚动 0 → 1（[VEIL_FRACTION] 内走完）：
  *    浅色主题就是「逐渐变白」，深色主题就是「逐渐压暗」，与详情页同一套。
@@ -530,7 +530,6 @@ fun TmdbHomeContent(
                 HeroPosterPager(
                     entries = heroEntries,
                     pagerState = pagerState,
-                    height = heroHeight,
                     fadeFromPx = heroHeightPx * 0.50f,
                     fadeToPx = heroHeightPx * 0.82f,
                     // 滚动进度在 draw 阶段读，不在组合阶段读：否则每滚一帧整页重组一次。

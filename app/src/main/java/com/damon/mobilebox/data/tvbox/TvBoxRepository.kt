@@ -184,7 +184,7 @@ object TvBoxRepository {
                     // 单仓标准订阅
                     _currentWarehouses.value = emptyList()
                     _selectedWarehouse.value = null
-                    val sites = applySingleConfig(context, subData.config, trimmedUrl)
+                    val sites = applySingleConfig(context, subData.config)
 
                     // 持久化保存
                     context.tvBoxDataStore.edit { prefs ->
@@ -241,14 +241,14 @@ object TvBoxRepository {
             }
         } ?: return Result.failure(Exception("无法解析子线路 ${warehouse.name} 的内容"))
 
-        val sites = applySingleConfig(context, config, warehouse.url)
+        val sites = applySingleConfig(context, config)
         return Result.success(sites)
     }
 
     /**
      * 将单仓配置应用至内存与持久化
      */
-    private suspend fun applySingleConfig(context: Context, config: TvBoxConfig, sourceUrl: String): List<TvBoxSite> {
+    private suspend fun applySingleConfig(context: Context, config: TvBoxConfig): List<TvBoxSite> {
         // 只保留真正的点播采集站：订阅里「专属直播频道」这类项没有点播接口，
         // 直播频道已经由 config.lives 单独解析，这里混进来只会污染站点列表与跨站搜索。
         val rawSites = (config.sites ?: emptyList()).filterNot { it.isLiveOnlySite }
@@ -856,8 +856,7 @@ object TvBoxRepository {
             var chosenSite: TvBoxSite? = null
             if (!cachedSitesJson.isNullOrBlank()) {
                 val listType = object : TypeToken<List<TvBoxSite>>() {}.type
-                @Suppress("UNCHECKED_CAST")
-                val cached = gson.fromJson<List<TvBoxSite>>(cachedSitesJson, listType) as? List<TvBoxSite>
+                val cached = gson.fromJson<List<TvBoxSite>>(cachedSitesJson, listType)
                 // 老缓存里可能还留着直播专用站点，恢复时同样剔掉
                 val sites = cached?.filterNot { it.isLiveOnlySite }
                 if (!sites.isNullOrEmpty()) {
@@ -894,8 +893,7 @@ object TvBoxRepository {
                 ?.takeIf { it.isNotBlank() }
                 ?.let { raw ->
                     runCatching {
-                        @Suppress("UNCHECKED_CAST")
-                        gson.fromJson(raw, object : TypeToken<List<String>>() {}.type) as? List<String>
+                        gson.fromJson<List<String>>(raw, object : TypeToken<List<String>>() {}.type)
                     }.getOrNull()
                 }
                 ?: emptyList()

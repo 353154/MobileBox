@@ -148,7 +148,6 @@ fun AppNavigation(themeManager: ThemeManager) {
                         onNavigateToPerson = { personId, personName ->
                             navController.navigate(Routes.person(personId, personName))
                         },
-                        onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                         onNavigateToWatchList = { type ->
                             navController.navigate(Routes.watchlist(type.name))
                         }

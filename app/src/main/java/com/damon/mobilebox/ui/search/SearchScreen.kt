@@ -770,7 +770,6 @@ fun SearchScreen(
         }
 
         if (showTmdbKeyConfigDialog) {
-            val playPrefs by PlaybackSettings.prefsFlow.collectAsState()
             TmdbApiKeyConfigDialog(
                 initialKey = playPrefs.customTmdbKey,
                 hasBuiltInDefault = TmdbConfig.hasDefaultToken,
@@ -801,7 +800,6 @@ private fun SearchSourceSelectorBar(
     searchableSiteCount: Int,
     onSelectMode: (SearchServiceMode) -> Unit
 ) {
-    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()

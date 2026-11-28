@@ -97,7 +97,6 @@ import kotlinx.coroutines.sync.withPermit
 fun SourceCategoryScreen(
     onMovieClick: (VideoDetailData) -> Unit,
     modifier: Modifier = Modifier,
-    onSearchClick: () -> Unit = {},
     /** 一个数据源都没有时，点按钮走订阅配置弹窗。 */
     onConfigureSource: () -> Unit = {},
     onShowToast: (String) -> Unit = {}

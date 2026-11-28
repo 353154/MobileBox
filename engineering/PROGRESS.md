@@ -81,3 +81,11 @@
 追剧清单、观看历史与详情缓存全靠 `WatchStore.isSameWork` 对齐，此前没有任何用例。补上 id 相同、标题相同、画质与季数噪声、末尾年份、前缀容差、无关标题与空标题几类断言。写用例时确认现行前缀规则会把续集并进正传（「流浪地球2」判为「流浪地球」），本批只钉住现状，是否修正登记为 D-11。
 
 验证：12 条架构检查、41 个 JVM 测试通过。未装机，真实历史数据的合并结果未复验。
+
+## B16 · 编译器告警清零
+
+每次全量编译都在重复报告同一批信号：没有读取的参数、算完没人用的局部量、多余的类型转换，以及 `Icons.Default` 里的废弃图标。逐项删到调用方，不做等价改写：`ItemAnimationCompat` 里没有任何调用方的 `animateItem` 扩展删除（文件只剩 `bouncyClickable`，随之改名）；`HeroBlurBackdrop` 这个弃用空壳删除；`HeroPosterPager` 的 `height` 正文从未读取；`StandardPosterCard` 的五个死局部量；`AnimatedMainScreen.onNavigateToSearch` 与导航栏的 `homeScrollState`/`heroHeightPx`（导航材质早已固定，不再按滚动深度切换）；`SourceCategoryScreen.onSearchClick`、`ProfileScreen.onOpenSettings`、`applySingleConfig` 的 `sourceUrl`；Gson 反序列化处多余的 `as? List<...>` 与 `@Suppress`；播放器里无用的 elvis 与多余安全调用；搜索页重名与死变量。图标换 `AutoMirrored`、`Divider` 换 `HorizontalDivider`，都是编译器指定的改名替换。
+
+风险最高的是去掉 `as?` 的位置（站点缓存、详情缓存、收藏、历史、EPG 地址）：Gson 返回 null 时，`?.filterNot` / `.orEmpty()` 仍给出空列表，与旧写法一致。
+
+验证：`compileDebugKotlin --rerun-tasks` 全量重编译零告警，架构检查 12 条通过，41 个 JVM 测试通过。未构建 APK/Release，未装机——本批不改行为，证据是编译输出与退出码，观感需真机复核。是否把告警升级成构建失败见 [任务池](TASKS.md) T-4。
