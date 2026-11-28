@@ -370,13 +370,11 @@ fun MobileVideoPlayer(
     // 这里按顺序作为备用源：起播超时、播放中长时间卡在 buffering、或直接报错，都自动跳下一条。
     // 上次播通过的线路会被提到最前面，避免每次进同一个台都要先等一次超时。
     val liveSources = remember(streamUrl, liveStreamUrls) {
-        val raw = (listOf(streamUrl) + liveStreamUrls).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        val remembered = LiveSourceMemory.preferred(title)
-        if (remembered != null && remembered in raw) {
-            listOf(remembered) + raw.filter { it != remembered }
-        } else {
-            raw
-        }
+        LiveRouteGuard.orderedSources(
+            streamUrl = streamUrl,
+            extras = liveStreamUrls,
+            remembered = LiveSourceMemory.preferred(title)
+        )
     }
     // 这几个状态刻意不带 streamUrl key：错误回调注册在 DisposableEffect(exoPlayer) 里，
     // 若状态对象随换台重建，回调会写到已被丢弃的旧 State 上（表现为切线路后状态错乱）。
@@ -410,9 +408,9 @@ fun MobileVideoPlayer(
      * 因此这个 lambda 即使被只注册一次的错误回调捕获，也不会写到废弃的状态上。
      */
     val switchToNextSource: (String) -> Unit = { reason ->
-        val next = sourceIndexState.intValue + 1
         val total = currentLiveSources.size
-        if (next < total) {
+        val next = LiveRouteGuard.nextIndex(current = sourceIndexState.intValue, total = total)
+        if (next != null) {
             playbackError = null
             switchNotice = "已切到线路 ${next + 1}/$total · $reason"
             sourceIndexState.intValue = next
@@ -759,29 +757,30 @@ fun MobileVideoPlayer(
         var bufferingSince = 0L
         while (true) {
             delay(400)
-            // 已经把所有线路试完并弹了错误面板，就别再重复切了
-            if (playbackError != null) return@LaunchedEffect
             val now = SystemClock.elapsedRealtime()
-            when (playbackStateState.intValue) {
-                Player.STATE_READY -> {
-                    everReady = true
-                    bufferingSince = 0L
+            val state = playbackStateState.intValue
+            // 「有没有画面」的记账留在这里（READY 才算出过画面），判定交给 LiveRouteGuard
+            if (state == Player.STATE_READY) {
+                everReady = true
+                bufferingSince = 0L
+            } else if (everReady && bufferingSince == 0L && state != Player.STATE_ENDED) {
+                bufferingSince = now
+            }
+            when (val decision = LiveRouteGuard.decide(
+                playbackState = state,
+                everReady = everReady,
+                enteredAt = enteredAt,
+                bufferingSince = bufferingSince,
+                now = now,
+                hasError = playbackError != null,
+                config = LiveGuardConfig
+            )) {
+                is LiveRouteGuard.Decision.Switch -> {
+                    switchToNextSource(decision.reason)
+                    return@LaunchedEffect
                 }
-                Player.STATE_ENDED -> return@LaunchedEffect
-                else -> {
-                    if (!everReady) {
-                        if (now - enteredAt >= LiveFirstFrameTimeoutMs) {
-                            switchToNextSource("起播超时")
-                            return@LaunchedEffect
-                        }
-                    } else {
-                        if (bufferingSince == 0L) bufferingSince = now
-                        if (now - bufferingSince >= LiveStallTimeoutMs) {
-                            switchToNextSource("卡顿超时")
-                            return@LaunchedEffect
-                        }
-                    }
-                }
+                LiveRouteGuard.Decision.Stop -> return@LaunchedEffect
+                LiveRouteGuard.Decision.Keep -> Unit
             }
         }
     }
@@ -2416,6 +2415,12 @@ private const val LiveFirstFrameTimeoutMs = 9_000L
 
 /** 播放中卡顿超时：已经出过画面，但连续这么长时间停在 buffering 就换线 */
 private const val LiveStallTimeoutMs = 12_000L
+
+/** 守护判定用的参数组，阈值本身仍是上面两个具名常量。 */
+private val LiveGuardConfig = LiveRouteGuard.GuardConfig(
+    firstFrameTimeoutMs = LiveFirstFrameTimeoutMs,
+    stallTimeoutMs = LiveStallTimeoutMs
+)
 
 /**
  * 每个频道上次播通的线路（进程内记忆，重启即失效）。
