@@ -40,15 +40,26 @@ class ShellSmokeTest {
     @Before
     fun launchShell() {
         device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        // 屏幕熄灭时无障碍树整棵为空，断言会「元素不存在」——那不是应用的问题。
+        // 冒烟用例在任何状态下都该能跑起来，所以先唤醒并解锁。
+        device.wakeUp()
+        // 不用 waitForIdle：首页常驻无限动画，它只会耗到超时（RULES 仪器化第 2 条）
+        SystemClock.sleep(TAB_SETTLE_MS)
         val intent = Intent(
             ApplicationProvider.getApplicationContext(),
             MainActivity::class.java
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         scenario = ActivityScenario.launch(intent)
-        assertTrue(
-            "外壳 30 秒内没有出现",
-            device.wait(Until.hasObject(By.text("我的")), SHELL_TIMEOUT_MS)
-        )
+        // 应用会恢复上次所在的页面：可能停在详情页、播放器或搜索页，那些页面没有底部导航，
+        // 直接断言外壳会红得莫名其妙（B35 真机就是这样：停在直播播放页，屏幕黑着转圈）。
+        // 先给外壳一点时间，没出来就一路 BACK 退回去，退不回去才算失败。
+        if (device.wait(Until.hasObject(By.text("我的")), SHELL_TIMEOUT_MS)) return
+        repeat(BACK_STEPS) {
+            device.pressBack()
+            SystemClock.sleep(BACK_SETTLE_MS)
+            if (device.hasObject(By.text("我的"))) return
+        }
+        error("外壳 30 秒内没有出现（连按返回 ${BACK_STEPS} 次也没退到外壳）")
     }
 
     @After
@@ -146,6 +157,8 @@ class ShellSmokeTest {
     }
 
     private companion object {
+        const val BACK_STEPS = 4
+        const val BACK_SETTLE_MS = 1_200L
         const val SHELL_TIMEOUT_MS = 30_000L
         const val CONTENT_TIMEOUT_MS = 10_000L
 
