@@ -74,30 +74,46 @@ object TvBoxParser {
                 return@withContext Result.failure(Exception("订阅内容为空或解密失败"))
             }
 
-            // 2. 判断是否是多仓订阅 (含有 urls 列表或根为多仓数组)
-            val warehouses = tryParseMultiWarehouse(content, trimmedUrl)
+            // 2. 解码之后的分支判断全在纯函数里：网络壳只负责取字节
+            parseSubscriptionContent(content, trimmedUrl)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 订阅文本 → 订阅结果的全部判断（多仓判定、单仓兜底、sites/api 相对路径补全）。
+     *
+     * 从 fetchSubscription 里原样搬出来的：除了省掉网络与 Base64/AES 解码，
+     * 判断顺序、失败语义、异常吞掉的方式都和原来一致，所以它可以在 JVM 单测里
+     * 直接跑（见 TvBoxSubscriptionParseTest）。改这里就是改线上行为。
+     */
+    internal fun parseSubscriptionContent(content: String, baseUrl: String): Result<TvBoxSubscriptionResult> {
+        return try {
+            // 1. 判断是否是多仓订阅 (含有 urls 列表或根为多仓数组)
+            val warehouses = tryParseMultiWarehouse(content, baseUrl)
             if (warehouses.isNotEmpty()) {
-                return@withContext Result.success(
+                return Result.success(
                     TvBoxSubscriptionResult.MultiWarehouse(
                         warehouses = warehouses,
-                        rawUrl = trimmedUrl
+                        rawUrl = baseUrl
                     )
                 )
             }
 
-            // 3. 按照标准单仓 JSON 进行解析
+            // 2. 按照标准单仓 JSON 进行解析
             val config = gson.fromJson(content, TvBoxConfig::class.java)
-            if (config == null) {
-                return@withContext Result.failure(Exception("无法解析有效的 JSON 配置"))
-            }
+                ?: return Result.failure(Exception("无法解析有效的 JSON 配置"))
 
-            // 检查是否有 urls 字段配置（部分多仓对象嵌套 urls）
-            val nestedWarehouses = parseUrlsField(config.urls, trimmedUrl)
+            // 3. 检查是否有 urls 字段配置（部分多仓对象嵌套 urls）
+            val nestedWarehouses = parseUrlsField(config.urls, baseUrl)
             if (nestedWarehouses.isNotEmpty()) {
-                return@withContext Result.success(
+                return Result.success(
                     TvBoxSubscriptionResult.MultiWarehouse(
                         warehouses = nestedWarehouses,
-                        rawUrl = trimmedUrl
+                        rawUrl = baseUrl
                     )
                 )
             }
@@ -105,24 +121,23 @@ object TvBoxParser {
             // 4. 标准单仓验证与相对路径修正
             val rawSites = config.sites ?: emptyList()
             if (rawSites.isEmpty()) {
-                return@withContext Result.failure(Exception("未在配置中找到可用的 sites 视频站点或 urls 多仓"))
+                return Result.failure(Exception("未在配置中找到可用的 sites 视频站点或 urls 多仓"))
             }
 
             // 将相对路径补全为基于当前订阅 URL 的完整链接
             val resolvedSites = rawSites.map { site ->
-                val resolvedApi = resolveRelativeUrl(trimmedUrl, site.api)
-                site.copy(api = resolvedApi)
+                site.copy(api = resolveRelativeUrl(baseUrl, site.api))
             }
             val resolvedLives = config.lives?.map { live ->
-                live.copy(url = live.url?.let { resolveRelativeUrl(trimmedUrl, it) })
+                live.copy(url = live.url?.let { resolveRelativeUrl(baseUrl, it) })
             }
             val resolvedConfig = config.copy(
                 sites = resolvedSites,
                 lives = resolvedLives,
-                spider = config.spider?.let { resolveRelativeUrl(trimmedUrl, it) }
+                spider = config.spider?.let { resolveRelativeUrl(baseUrl, it) }
             )
 
-            Result.success(TvBoxSubscriptionResult.SingleConfig(resolvedConfig, trimmedUrl))
+            Result.success(TvBoxSubscriptionResult.SingleConfig(resolvedConfig, baseUrl))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
