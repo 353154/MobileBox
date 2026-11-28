@@ -89,6 +89,7 @@ import com.damon.mobilebox.data.tmdb.TmdbEpisodeInfo
 import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tmdb.TmdbRelatedWork
 import com.damon.mobilebox.data.tmdb.TmdbRepository
+import com.damon.mobilebox.data.source.DetailEnrichment
 import com.damon.mobilebox.data.source.TmdbSourceFinder
 import com.damon.mobilebox.data.tmdb.TmdbVideo
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
@@ -277,8 +278,8 @@ fun MovieDetailScreen(
         ?: TvBoxRepository.realVodList.value.find { it.id.trim() == movieId.trim() }
         when {
             // 找到源了：底座用源站（线路 / 集数 / 演员名），文案与图覆盖成 TMDB 的。
-            sourcedDetail != null -> sourcedDetail!!.withTmdbCopy(tmdbMeta)
-            isTmdbEntry -> tmdbOnlyData(movieId, tmdbMeta, initialTitle, posterUrl)
+            sourcedDetail != null -> DetailEnrichment.withTmdbCopy(sourcedDetail!!, tmdbMeta)
+            isTmdbEntry -> DetailEnrichment.tmdbOnlyDetail(movieId, tmdbMeta, initialTitle, posterUrl)
             base != null ->
                 if (base.title.isBlank() && initialTitle.isNotBlank()) base.copy(title = initialTitle) else base
             else -> previewVideoDetail(
@@ -322,39 +323,16 @@ fun MovieDetailScreen(
 
     // TMDB 优先（海报除外）。上一版是「源数据优先」，结果源里只要有评分和简介，刮削就完全
     // 看不出效果 —— 采集源的评分多是随手填的，简介里还常带站点广告，用 TMDB 覆盖反而更好。
-    // 海报保留源站：国内源是中文竖版，比 TMDB 的英文海报更贴合这一部。
+    // 合并口径（评分票数门槛、类型去重、海报优先级）在 data/source/DetailEnrichment，见那里的表。
     val enriched = remember(finalData, tmdbMeta) {
-        val meta = tmdbMeta ?: return@remember finalData
-        finalData.copy(
-            // 票数太少时分数没有代表性：TMDB 上 1~2 票刷出的 10.0 会把源评分顶掉，
-            // 用户反而觉得刮坏了。低于 10 票一律不采信，保留源评分。
-            rating = meta.voteAverage.takeIf { it > 0.0 && meta.voteCount >= 10 }
-                ?.let { "%.1f".format(it) } ?: finalData.rating,
-            year = meta.year.takeIf { it.isNotBlank() } ?: finalData.year,
-            category = finalData.category.takeIf { it.isNotBlank() && it != "影视" }
-                ?: meta.genres.firstOrNull().orEmpty(),
-            description = meta.overview.takeIf { it.isNotBlank() } ?: finalData.description,
-            // TMDB 类型排前面：它是标准分类（科幻/恐怖/动作），比源站的运营标签更值得先看到。
-            // 去重不能只靠字符串相等：源写「科幻片」、TMDB 写「科幻」，两者会并排出现，
-            // 所以互相包含也算重复。
-            tags = buildList<String> {
-                meta.genres.forEach { genre ->
-                    if (none { it.contains(genre) || genre.contains(it) }) add(genre)
-                }
-                finalData.tags.forEach { tag ->
-                    if (none { it.contains(tag) || tag.contains(it) }) add(tag)
-                }
-            }.take(6),
-            posterUrl = meta.posterUrl.takeIf { it.isNotBlank() } ?: finalData.posterUrl
-        )
+        DetailEnrichment.overlayTmdb(finalData, tmdbMeta)
     }
     val effectivePosterUrl = remember(posterUrl, enriched.posterUrl, tmdbMeta?.posterUrl) {
-        val tmdbPoster = tmdbMeta?.posterUrl?.takeIf { it.isNotBlank() }
-        when {
-            tmdbPoster != null -> tmdbPoster
-            enriched.posterUrl.isNotEmpty() -> enriched.posterUrl
-            else -> posterUrl
-        }
+        DetailEnrichment.heroPoster(
+            entryPoster = posterUrl,
+            mergedPoster = enriched.posterUrl,
+            tmdbPoster = tmdbMeta?.posterUrl
+        )
     }
 
     // 剧照只在真的刮到时才出现。没有数据就整块隐藏 ——
@@ -2778,53 +2756,3 @@ private enum class SourceLookup { Idle, Searching, Found, NotFound }
 
 /** 空线路兜底：routes 为空时所有 `currentRoute.episodes` 取值都靠它保持非空。 */
 private val EmptyRoute = VideoRoute(routeId = "", routeName = "", tag = "", episodes = emptyList())
-
-/** 只有 TMDB 数据、还没有播放源时的详情底座。绝不带测试流 —— 那会放错片。 */
-private fun tmdbOnlyData(
-    movieId: String,
-    meta: TmdbMeta?,
-    fallbackTitle: String,
-    fallbackPoster: String
-): VideoDetailData {
-    val title = meta?.title?.takeIf { it.isNotBlank() }
-        ?: fallbackTitle.ifBlank { "影片详情" }
-    // 票数太少不采信评分（与详情页其它位置同一口径），这里先取出来避免 lambda 里 smart cast 失败。
-    val vote = meta?.voteAverage ?: 0.0
-    val voteCount = meta?.voteCount ?: 0
-    return VideoDetailData(
-        id = movieId,
-        title = title,
-        subtitle = if (meta?.mediaType == "tv") "剧集" else "电影",
-        rating = if (vote > 0.0 && voteCount >= 10) "%.1f".format(vote) else "",
-        year = meta?.year.orEmpty(),
-        category = meta?.genres?.firstOrNull().orEmpty(),
-        tags = meta?.genres.orEmpty(),
-        description = meta?.overview.orEmpty(),
-        posterUrl = meta?.posterUrl?.takeIf { it.isNotBlank() } ?: fallbackPoster,
-        routes = emptyList()
-    )
-}
-
-/**
- * 找到订阅源之后合成展示数据：线路 / 集数 / 演职员用源站，文案与年份评分用 TMDB。
- *
- * 为什么不整份用 TMDB：TMDB 没有可播地址；为什么不整份用源站：源站简介常带站点广告、
- * 评分随手填、也没有剧照。两边各取所长。
- */
-private fun VideoDetailData.withTmdbCopy(meta: TmdbMeta?): VideoDetailData {
-    val m = meta ?: return this
-    return copy(
-        title = m.title.takeIf { it.isNotBlank() } ?: title,
-        description = m.overview.takeIf { it.isNotBlank() } ?: description,
-        year = m.year.takeIf { it.isNotBlank() } ?: year,
-        rating = m.voteAverage
-            .takeIf { it > 0.0 && m.voteCount >= 10 }
-            ?.let { "%.1f".format(it) }
-            ?: rating,
-        category = category.takeIf { it.isNotBlank() && it != "影视" }
-            ?: m.genres.firstOrNull().orEmpty(),
-        // TMDB 的类型是标准分类，比源站的运营标签（「高清」「抢看」）更值得占位。
-        tags = m.genres.ifEmpty { tags },
-        posterUrl = m.posterUrl.takeIf { it.isNotBlank() } ?: posterUrl
-    )
-}
