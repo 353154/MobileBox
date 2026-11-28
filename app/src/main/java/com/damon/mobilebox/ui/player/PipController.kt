@@ -75,7 +75,7 @@ object PipController {
      */
     fun tryEnterPip(): Boolean {
         // 设置页的「画中画」开关：关掉后按 Home 就是普通退后台，不缩小窗口。
-        if (!PlaybackSettings.pipEnabled) {
+        if (!PlaybackSettings.prefs.pipEnabled) {
             android.util.Log.d("MB-PIP", "skip: 画中画开关已关闭")
             return false
         }

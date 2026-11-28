@@ -17,16 +17,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
  * 播放行为偏好：画中画 / 后台播放两个开关。
  *
  * 与 WatchStore 一样用独立 DataStore（`playback_prefs`），不复用主题的 `settings`，
- * 避免主题数据被清理时连坐。之所以同时保留「StateFlow」和「volatile 快照」：
- * - 设置页用 collectAsState()，切 Tab 不回退到默认值（ThemeManager 的教训）；
+ * 避免主题数据被清理时连坐。状态只在 [_prefs] 存一份：
+ * - 设置页用 [prefsFlow] 经 collectAsState()，切 Tab 不回退到默认值（ThemeManager 的教训）；
  * - MainActivity.onUserLeaveHint 与播放器生命周期回调不在 Compose 作用域里，
- *   需要立刻读到最新值，不能等 DataStore 落盘后再推流。
+ *   用 [prefs] 同步读取，不必等 DataStore 落盘后再推流。
  */
 private val Context.playbackDataStore by preferencesDataStore(name = "playback_prefs")
 
@@ -54,24 +55,13 @@ object PlaybackSettings {
     private var onTmdbKeyApplied: () -> Unit = {}
 
     private val _prefs = MutableStateFlow(PlaybackPrefs())
+
+    /** Compose 与其它观察方共用这一份状态。 */
     val prefsFlow: StateFlow<PlaybackPrefs> = _prefs.asStateFlow()
 
-    /** 非 Compose 环境的同步快照，写入开关时立即更新。 */
-    @Volatile
-    var pipEnabled: Boolean = true
-        private set
-
-    @Volatile
-    var backgroundPlayEnabled: Boolean = false
-        private set
-
-    @Volatile
-    var tmdbLanguage: TmdbRegionFilter = TmdbRegionFilter.FOLLOW
-        private set
-
-    @Volatile
-    var customTmdbKey: String = ""
-        private set
+    /** 非 Compose 环境的同步快照，与 [prefsFlow] 同源，不再单独维护。 */
+    val prefs: PlaybackPrefs
+        get() = _prefs.value
 
     /** Compose 可观察：应用是否退到后台。由 MainActivity 的 onStart/onStop 维护。 */
     var appInBackground by mutableStateOf(false)
@@ -88,22 +78,18 @@ object PlaybackSettings {
         this.onTmdbKeyApplied = onTmdbKeyApplied
         store = ds
         scope.launch {
-            ds.data.collect { prefs ->
-                val langName = prefs[TMDB_LANG_KEY]
+            ds.data.collect { stored ->
+                val langName = stored[TMDB_LANG_KEY]
                 val resolvedLang = TmdbRegionFilter.entries.find { it.name == langName }
                     ?: TmdbRegionFilter.FOLLOW
-                val customKey = (prefs[CUSTOM_TMDB_KEY] ?: "").trim()
+                val customKey = (stored[CUSTOM_TMDB_KEY] ?: "").trim()
                 val value = PlaybackPrefs(
-                    pipEnabled = prefs[PIP_KEY] ?: true,
-                    backgroundPlayEnabled = prefs[BACKGROUND_PLAY_KEY] ?: false,
+                    pipEnabled = stored[PIP_KEY] ?: true,
+                    backgroundPlayEnabled = stored[BACKGROUND_PLAY_KEY] ?: false,
                     tmdbLanguage = resolvedLang,
                     customTmdbKey = customKey
                 )
-                pipEnabled = value.pipEnabled
-                backgroundPlayEnabled = value.backgroundPlayEnabled
-                tmdbLanguage = value.tmdbLanguage
-                val keyChanged = customTmdbKey != value.customTmdbKey
-                customTmdbKey = value.customTmdbKey
+                val keyChanged = _prefs.value.customTmdbKey != value.customTmdbKey
                 _prefs.value = value
                 if (keyChanged) {
                     onTmdbKeyApplied()
@@ -113,30 +99,26 @@ object PlaybackSettings {
     }
 
     fun setPipEnabled(enabled: Boolean) {
-        pipEnabled = enabled
-        _prefs.value = _prefs.value.copy(pipEnabled = enabled)
+        _prefs.update { it.copy(pipEnabled = enabled) }
         val ds = store ?: return
         scope.launch { ds.edit { it[PIP_KEY] = enabled } }
     }
 
     fun setBackgroundPlayEnabled(enabled: Boolean) {
-        backgroundPlayEnabled = enabled
-        _prefs.value = _prefs.value.copy(backgroundPlayEnabled = enabled)
+        _prefs.update { it.copy(backgroundPlayEnabled = enabled) }
         val ds = store ?: return
         scope.launch { ds.edit { it[BACKGROUND_PLAY_KEY] = enabled } }
     }
 
     fun setTmdbLanguage(language: TmdbRegionFilter) {
-        tmdbLanguage = language
-        _prefs.value = _prefs.value.copy(tmdbLanguage = language)
+        _prefs.update { it.copy(tmdbLanguage = language) }
         val ds = store ?: return
         scope.launch { ds.edit { it[TMDB_LANG_KEY] = language.name } }
     }
 
     fun setCustomTmdbKey(key: String) {
         val cleaned = key.trim()
-        customTmdbKey = cleaned
-        _prefs.value = _prefs.value.copy(customTmdbKey = cleaned)
+        _prefs.update { it.copy(customTmdbKey = cleaned) }
         onTmdbKeyApplied()
         val ds = store ?: return
         scope.launch { ds.edit { it[CUSTOM_TMDB_KEY] = cleaned } }

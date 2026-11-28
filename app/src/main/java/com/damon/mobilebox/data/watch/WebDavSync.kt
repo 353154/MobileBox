@@ -54,7 +54,7 @@ object WebDavSync {
         .writeTimeout(25, TimeUnit.SECONDS)
         .build()
 
-    private fun config() = WebDavConfig.snapshot
+    private fun config() = WebDavConfig.config
 
     private fun fileUrl(): String {
         val c = config()

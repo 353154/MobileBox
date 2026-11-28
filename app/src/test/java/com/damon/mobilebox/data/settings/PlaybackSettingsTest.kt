@@ -3,6 +3,7 @@ package com.damon.mobilebox.data.settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.damon.mobilebox.data.tmdb.TmdbConfig
 import com.damon.mobilebox.data.tmdb.TmdbRepository
@@ -29,11 +30,11 @@ class PlaybackSettingsTest {
         TmdbConfig.markInvalid()
         PlaybackSettings.init(store) {
             TmdbRepository.onApiKeyChanged()
-            appliedKeys.add(PlaybackSettings.customTmdbKey)
+            appliedKeys.add(PlaybackSettings.prefs.customTmdbKey)
         }
 
         assertEquals("test-key", appliedKeys.poll(5, TimeUnit.SECONDS))
-        assertEquals(TmdbRegionFilter.TW, PlaybackSettings.tmdbLanguage)
+        assertEquals(TmdbRegionFilter.TW, PlaybackSettings.prefs.tmdbLanguage)
         assertEquals("test-key", TmdbConfig.ACCESS_TOKEN)
         assertFalse(TmdbConfig.tokenInvalid)
 
@@ -49,6 +50,20 @@ class PlaybackSettingsTest {
         assertEquals("", appliedKeys.poll())
         assertTrue(TmdbConfig.ACCESS_TOKEN == TmdbConfig.DEFAULT_TOKEN)
         runBlocking { withTimeout(5_000) { store.data.first { it[key] == "" } } }
+
+        // 同一份状态里的开关互不覆盖：两次写入后读到的仍是两份新值。
+        val pip = booleanPreferencesKey("pip_enabled")
+        val background = booleanPreferencesKey("background_play_enabled")
+        PlaybackSettings.setPipEnabled(false)
+        PlaybackSettings.setBackgroundPlayEnabled(true)
+        assertEquals(false, PlaybackSettings.prefs.pipEnabled)
+        assertEquals(true, PlaybackSettings.prefs.backgroundPlayEnabled)
+        assertEquals("", PlaybackSettings.prefs.customTmdbKey)
+        runBlocking {
+            withTimeout(5_000) {
+                store.data.first { it[pip] == false && it[background] == true }
+            }
+        }
     }
 
     private class MemoryStore(initial: Preferences) : DataStore<Preferences> {

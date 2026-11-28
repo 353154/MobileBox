@@ -288,10 +288,10 @@ object TmdbRepository {
     private var trendingList: List<TmdbMeta> = emptyList()
 
     /** 当前全局生效的 TMDB 数据来源语言/地区（默认跟随系统语言）。 */
-    fun activeRegion(): TmdbRegionFilter = PlaybackSettings.tmdbLanguage.resolve()
+    fun activeRegion(): TmdbRegionFilter = PlaybackSettings.prefs.tmdbLanguage.resolve()
 
     private fun activeRegionParams(): Map<String, String> =
-        PlaybackSettings.tmdbLanguage.queryParams()
+        PlaybackSettings.prefs.tmdbLanguage.queryParams()
 
     /**
      * 首页 Hero 轮播：对齐 Rex，直接拉取 TMDB 今日趋势 (`/3/trending/all/day`)，
@@ -663,7 +663,7 @@ object TmdbRepository {
         region: TmdbRegionFilter,
         page: Int = 1
     ): TmdbPageResult<TmdbMeta> {
-        val regionParams = region.queryParams(PlaybackSettings.tmdbLanguage)
+        val regionParams = region.queryParams(PlaybackSettings.prefs.tmdbLanguage)
         if (sectionKey == "weekly_trend") {
             return coroutineScope {
                 val tvTask = async {

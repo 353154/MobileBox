@@ -52,10 +52,9 @@ object WebDavConfig {
     private val _state = MutableStateFlow(WebDavConfigState())
     val stateFlow: StateFlow<WebDavConfigState> = _state.asStateFlow()
 
-    /** 同步快照，写入时立刻更新，供 WebDavSync 的 suspend 函数读取。 */
-    @Volatile
-    var snapshot: WebDavConfigState = WebDavConfigState()
-        private set
+    /** 同步快照，与 [stateFlow] 同源，供 WebDavSync 的 suspend 函数读取。 */
+    val config: WebDavConfigState
+        get() = _state.value
 
     /** 由 Application.onCreate 调用一次。 */
     fun init(context: Context) {
@@ -71,7 +70,6 @@ object WebDavConfig {
                     password = prefs[KEY_PASSWORD].orEmpty(),
                     remoteDir = prefs[KEY_DIR]?.takeIf { it.isNotBlank() } ?: "MobileBox"
                 )
-                snapshot = value
                 _state.value = value
             }
         }
@@ -83,7 +81,6 @@ object WebDavConfig {
             username = state.username.trim(),
             remoteDir = state.remoteDir.trim().ifBlank { "MobileBox" }
         )
-        snapshot = normalized
         _state.value = normalized
         val ds = store ?: return
         scope.launch {
@@ -99,7 +96,6 @@ object WebDavConfig {
     /** 只清本机保存的连接信息，云端备份文件不受影响。 */
     fun clear() {
         val empty = WebDavConfigState()
-        snapshot = empty
         _state.value = empty
         val ds = store ?: return
         scope.launch {

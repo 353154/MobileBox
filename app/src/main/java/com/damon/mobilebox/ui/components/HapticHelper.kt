@@ -56,13 +56,9 @@ object HapticHelper {
     private val _prefs = MutableStateFlow(HapticPrefs())
     val prefsFlow: StateFlow<HapticPrefs> = _prefs.asStateFlow()
 
-    @Volatile
-    var enabled: Boolean = false
-        private set
-
-    @Volatile
-    var strength: HapticStrength = HapticStrength.SYSTEM
-        private set
+    /** 与 [prefsFlow] 同源的同步快照；外部只用 [prefsFlow]。 */
+    private val prefs: HapticPrefs
+        get() = _prefs.value
 
     fun init(context: Context) {
         if (initialized) return
@@ -84,26 +80,22 @@ object HapticHelper {
                 val strengthName = p[STRENGTH_KEY]
                 val resolvedStrength = HapticStrength.entries.find { it.name == strengthName }
                     ?: HapticStrength.SYSTEM
-                enabled = isEnabled
-                strength = resolvedStrength
                 _prefs.value = HapticPrefs(enabled = isEnabled, strength = resolvedStrength)
             }
         }
     }
 
     fun setEnabled(isEnabled: Boolean) {
-        enabled = isEnabled
         _prefs.value = _prefs.value.copy(enabled = isEnabled)
         val ds = store ?: return
         scope.launch { ds.edit { it[ENABLED_KEY] = isEnabled } }
         // 开启时给予一次微震提示
         if (isEnabled) {
-            performVibration(strength)
+            performVibration(prefs.strength)
         }
     }
 
     fun setStrength(newStrength: HapticStrength) {
-        strength = newStrength
         _prefs.value = _prefs.value.copy(strength = newStrength)
         val ds = store ?: return
         scope.launch { ds.edit { it[STRENGTH_KEY] = newStrength.name } }
@@ -112,48 +104,48 @@ object HapticHelper {
     }
 
     /** 试震当前或指定档位 */
-    fun testVibrate(targetStrength: HapticStrength = strength) {
+    fun testVibrate(targetStrength: HapticStrength = prefs.strength) {
         performVibration(targetStrength)
     }
 
     /** Tab 切换、选项点击：清脆细微齿轮感 */
     fun selection() {
-        if (!enabled) return
-        performVibration(strength, durationMs = 8L, baseAmplitude = 40)
+        if (!prefs.enabled) return
+        performVibration(prefs.strength, durationMs = 8L, baseAmplitude = 40)
     }
 
     /** 普通按钮、开关点击：轻微按压确认 */
     fun tap() {
-        if (!enabled) return
-        performVibration(strength, durationMs = 12L, baseAmplitude = 70)
+        if (!prefs.enabled) return
+        performVibration(prefs.strength, durationMs = 12L, baseAmplitude = 70)
     }
 
     /** 追剧/收藏等重要状态切换：清脆的双击或确认咬合 */
     fun toggle() {
-        if (!enabled) return
+        if (!prefs.enabled) return
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && strength == HapticStrength.SYSTEM) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && prefs.strength == HapticStrength.SYSTEM) {
                 v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK))
             } else {
-                performVibration(strength, durationMs = 16L, baseAmplitude = 120)
+                performVibration(prefs.strength, durationMs = 16L, baseAmplitude = 120)
             }
         } catch (_: Exception) {
-            performVibration(strength, durationMs = 16L, baseAmplitude = 120)
+            performVibration(prefs.strength, durationMs = 16L, baseAmplitude = 120)
         }
     }
 
     /** 下拉刷新触发点：吸附微震 */
     fun refresh() {
-        if (!enabled) return
-        performVibration(strength, durationMs = 18L, baseAmplitude = 140)
+        if (!prefs.enabled) return
+        performVibration(prefs.strength, durationMs = 18L, baseAmplitude = 140)
     }
 
     /** 警告、高危删除确认：明确的顿挫感 */
     fun impact() {
-        if (!enabled) return
-        performVibration(strength, durationMs = 24L, baseAmplitude = 200)
+        if (!prefs.enabled) return
+        performVibration(prefs.strength, durationMs = 24L, baseAmplitude = 200)
     }
 
     private fun performVibration(

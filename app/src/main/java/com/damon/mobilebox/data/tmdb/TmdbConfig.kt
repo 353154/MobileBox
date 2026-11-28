@@ -36,7 +36,7 @@ internal object TmdbConfig {
     /** 优先使用用户在设置里填入的 Key，未填时再回退到编译期配置的默认 Key。 */
     val ACCESS_TOKEN: String
         get() {
-            val custom = PlaybackSettings.customTmdbKey.trim()
+            val custom = PlaybackSettings.prefs.customTmdbKey.trim()
             return if (custom.isNotEmpty()) custom else DEFAULT_TOKEN
         }
 

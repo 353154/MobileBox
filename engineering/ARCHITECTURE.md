@@ -28,9 +28,9 @@ TMDB 和播放器从 `data/settings` 读取地区、密钥和播放开关。`Mob
 | 收藏、历史、续播与详情快照 | `WatchStore` | `watch_prefs`；详情与播放器写入播放事实，我的/观影列表读取，WebDAV 通过 Store 导入。JSON 键与字段是升级兼容契约 |
 | WebDAV 设置与同步结果 | `WebDavConfig` / `WebDavSync` | `webdav_prefs`、手动 GET/PUT/MKCOL、`backup.json`；保留现有合并与删除语义，不把配置混入备份 |
 | 最近搜索与会话恢复 | `SearchHistoryStore` / `SearchMemory` | 最近关键词落 `search_prefs`；搜索态和结果留进程内，搜索页各自持有组合期间的局部状态 |
-| 前后台、PiP / 后台播放与 TMDB 设置 | `MainActivity`、`PlaybackSettings`、`PipController` | 偏好存 `playback_prefs`，生命周期和画中画状态不落盘。导航上报可见页、播放器上报活跃状态 |
+| 前后台、PiP / 后台播放与 TMDB 设置 | `MainActivity`、`PlaybackSettings`、`PipController` | 偏好存 `playback_prefs`，生命周期和画中画状态不落盘。一份 `PlaybackPrefs` 同时供 UI 观察和生命周期回调同步读取 |
 | 播放器高级设置 | `PlayerAdvancedSettings` | `player_advanced_prefs`（SharedPreferences）；保持已有键、默认值和读取时机 |
-| 主题和触觉 | `ThemeManager` / `HapticHelper` | 分别为 `settings` / `haptic_prefs`；主题影响 Compose 根，触觉为全局偏好 |
+| 主题和触觉 | `ThemeManager` / `HapticHelper` | 分别为 `settings` / `haptic_prefs`；主题影响 Compose 根，触觉为全局偏好。触觉同为单份状态，不再另存同步副本 |
 | 图片、壁纸、配色 | `MobileBoxApp`（Coil）、`BingWallpaperStore` 与海报组件 | Coil 内存/磁盘缓存、壁纸文件、配色与海报回退内存缓存，各自对应不同的数据和失败兜底 |
 
 网络入口按用途分开：TMDB 元数据 DTO 和 HTTP 行为由 `TmdbClient`/`TmdbRepository` 协作，图片走 Coil，媒体走 Media3；TVBox、全局 EPG、WebDAV、Bing 壁纸各有独立 HTTP 配置。不能因为都用 OkHttp 就抹掉下载体量、重试、DNS、鉴权和超时的差异。`tools/tmdb-proxy` 是可选 Worker，不要求部署才可构建或启动应用。
