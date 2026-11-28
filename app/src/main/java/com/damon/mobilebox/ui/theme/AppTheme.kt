@@ -20,7 +20,6 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -69,9 +68,6 @@ class ThemeManager(private val context: Context) {
             parallaxEnabled = pref[PARALLAX_KEY] ?: false
         )
     }.stateIn(scope, SharingStarted.Eagerly, AppThemeState())
-
-    // 保留兼容属性供其他组件直接监听
-    val themePreferenceFlow: Flow<ThemePreference> = appThemeStateFlow.map { it.themePreference }
 
     suspend fun saveThemePreference(theme: ThemePreference) {
         context.dataStore.edit { it[THEME_KEY] = theme.value }

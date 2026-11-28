@@ -60,6 +60,9 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        // 告警即失败：B16 把告警清零过，不设闸门的话同一批噪声会重新长回来。
+        // 依赖升级带来的新废弃 API 会在这里正面暴露，而不是混进日志。
+        allWarningsAsErrors = true
     }
     buildFeatures {
         // 单 Activity + 纯 Compose：全仓无 View 布局、无 ViewBinding、无 Fragment。

@@ -97,3 +97,9 @@
 写用例时确认了两处现状，本批只钉住不改：`vod_play_from` 为空串时不走示例流回退，而是产出一条名字为空的线路；流地址里出现 `#` 会被切成两条分集。
 
 验证：12 条架构检查、54 个 JVM 测试通过（新增 `TvBoxVodParseTest` 13 条）。`resolveRelativeUrl` 的相对路径分支依赖 `android.net.Uri`，JVM 单测跑不了，未覆盖；订阅结构、直播 txt/m3u 与 EPG 解析仍未覆盖。未装机，真实订阅未复验。
+
+## B18 · 告警即失败
+
+B16 把告警清零过一次，但 Gradle 默认不会因为新告警失败，同一批噪声会重新长回来。给 `:app` 打开 `kotlinOptions.allWarningsAsErrors`，把「零告警」从一次人工清理变成编译期闸门。顺带删掉主题管理器里无人读取的兼容属性 `themePreferenceFlow`——同一类「留着给人看」的死接口。
+
+验证：Debug、单测和 Release 三个 Kotlin 编译任务全量重编译（`--rerun-tasks`）通过；随后在 `src/debug` 临时加入一个含未使用局部变量的文件，构建立即以 `e: warnings found and -Werror specified` 失败并报出 `WarningNegativeProbe.kt:8`，删除后恢复通过。架构检查 12 条、54 个 JVM 测试通过。未构建 APK，未装机。
