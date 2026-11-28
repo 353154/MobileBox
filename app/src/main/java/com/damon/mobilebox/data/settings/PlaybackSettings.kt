@@ -56,6 +56,16 @@ object PlaybackSettings {
 
     private val _prefs = MutableStateFlow(PlaybackPrefs())
 
+    /**
+     * 本地写入序号。收发两端都用它判断「这次 DataStore 快照是不是已经过期」。
+     *
+     * B31 的教训：setter 先改 [_prefs] 再异步落盘，而 init 里的收集协程可能正把一份**写入前**的
+     * 快照回填进来，把刚翻好的开关又翻回去（设置页表现为「点了又弹回来」）。全量跑单测时
+     * `PlaybackSettingsTest` 偶发失败就是这个竞态：`assertEquals(true, prefs.backgroundPlayEnabled)`
+     * 读到 false。落盘后必然还有一次带新值的快照，所以丢掉过期的那次不会丢状态。
+     */
+    private val writeSeq = java.util.concurrent.atomic.AtomicLong(0)
+
     /** Compose 与其它观察方共用这一份状态。 */
     val prefsFlow: StateFlow<PlaybackPrefs> = _prefs.asStateFlow()
 
@@ -79,6 +89,8 @@ object PlaybackSettings {
         store = ds
         scope.launch {
             ds.data.collect { stored ->
+                // 采集期间发生过本地写入：这份快照已经过期，等带新值的那次
+                val seqAtEmit = writeSeq.get()
                 val langName = stored[TMDB_LANG_KEY]
                 val resolvedLang = TmdbRegionFilter.entries.find { it.name == langName }
                     ?: TmdbRegionFilter.FOLLOW
@@ -89,6 +101,7 @@ object PlaybackSettings {
                     tmdbLanguage = resolvedLang,
                     customTmdbKey = customKey
                 )
+                if (writeSeq.get() != seqAtEmit) return@collect
                 val keyChanged = _prefs.value.customTmdbKey != value.customTmdbKey
                 _prefs.value = value
                 if (keyChanged) {
@@ -99,18 +112,21 @@ object PlaybackSettings {
     }
 
     fun setPipEnabled(enabled: Boolean) {
+        writeSeq.incrementAndGet()
         _prefs.update { it.copy(pipEnabled = enabled) }
         val ds = store ?: return
         scope.launch { ds.edit { it[PIP_KEY] = enabled } }
     }
 
     fun setBackgroundPlayEnabled(enabled: Boolean) {
+        writeSeq.incrementAndGet()
         _prefs.update { it.copy(backgroundPlayEnabled = enabled) }
         val ds = store ?: return
         scope.launch { ds.edit { it[BACKGROUND_PLAY_KEY] = enabled } }
     }
 
     fun setTmdbLanguage(language: TmdbRegionFilter) {
+        writeSeq.incrementAndGet()
         _prefs.update { it.copy(tmdbLanguage = language) }
         val ds = store ?: return
         scope.launch { ds.edit { it[TMDB_LANG_KEY] = language.name } }
@@ -118,6 +134,7 @@ object PlaybackSettings {
 
     fun setCustomTmdbKey(key: String) {
         val cleaned = key.trim()
+        writeSeq.incrementAndGet()
         _prefs.update { it.copy(customTmdbKey = cleaned) }
         onTmdbKeyApplied()
         val ds = store ?: return

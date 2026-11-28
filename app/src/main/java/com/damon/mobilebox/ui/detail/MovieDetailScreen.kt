@@ -579,29 +579,26 @@ fun MovieDetailScreen(
      */
     fun onSourceFailed() {
         val routes = mergedData.routes
-        val currentId = playTarget?.episodeId
-        val currentName = playTarget?.name
-        var next = attemptCount + 1
-        while (next < routes.size) {
-            val index = (attemptAnchor + next) % routes.size
-            val ep = routes[index].episodes.firstOrNull { it.episodeId == currentId }
-                ?: routes[index].episodes.firstOrNull { it.name == currentName }
-                ?: routes[index].episodes.firstOrNull()
-            if (ep != null) {
-                attemptCount = next
-                selectedRouteIndex = index
-                selectedEpisodeId = ep.episodeId
-                playTarget = ep
-                reloadToken++
-                loadingSourceHint = "正在尝试 ${routeLabel(index)}"
-                android.util.Log.d("MB-PLAY", "自动换源 ${next + 1}/${routes.size} -> ${routeLabel(index)}")
-                return
-            }
-            next++
+        val relay = DetailPlaybackRules.nextOnFailure(
+            routes = routes,
+            anchor = attemptAnchor,
+            attemptCount = attemptCount,
+            currentEpisodeId = playTarget?.episodeId,
+            currentEpisodeName = playTarget?.name
+        )
+        if (relay == null) {
+            attemptCount = routes.size
+            fatalPlaybackError = "播放失败，请更换播放源。"
+            loadingSourceHint = null
+            return
         }
-        attemptCount = routes.size
-        fatalPlaybackError = "播放失败，请更换播放源。"
-        loadingSourceHint = null
+        attemptCount = relay.attempt
+        selectedRouteIndex = relay.routeIndex
+        selectedEpisodeId = relay.episode.episodeId
+        playTarget = relay.episode
+        reloadToken++
+        loadingSourceHint = "正在尝试 ${routeLabel(relay.routeIndex)}"
+        android.util.Log.d("MB-PLAY", "自动换源 ${relay.attempt + 1}/${routes.size} -> ${routeLabel(relay.routeIndex)}")
     }
 
     /** 进入原地播放：先归位视口，再收缩容器；已在播放则只换源 */
@@ -676,20 +673,11 @@ fun MovieDetailScreen(
         delay(360) // 共享元素转场 280ms，等它收尾再动容器，避免两段动画抢帧
         val routes = mergedData.routes
         if (routes.isEmpty()) return@LaunchedEffect
-        var matchIndex = -1
-        var matchEpisode: VideoEpisode? = null
-        routes.forEachIndexed { index, route ->
-            val ep = route.episodes.firstOrNull { it.episodeId == resumeEpisodeId }
-            if (ep != null && matchEpisode == null) {
-                matchIndex = index
-                matchEpisode = ep
-            }
-        }
-        val target = matchEpisode
-        if (target != null && matchIndex >= 0) {
-            selectedRouteIndex = matchIndex
-            selectedEpisodeId = target.episodeId
-            startPlayback(target, keepResume = true)
+        val relay = DetailPlaybackRules.resumeTarget(routes, resumeEpisodeId)
+        if (relay != null) {
+            selectedRouteIndex = relay.routeIndex
+            selectedEpisodeId = relay.episode.episodeId
+            startPlayback(relay.episode, keepResume = true)
         } else {
             // 线路里已经没有这一集（换源 / 站点改了集数）：退回第一集从头播，
             // 绝不把 A 集的位置套到 B 集上。
