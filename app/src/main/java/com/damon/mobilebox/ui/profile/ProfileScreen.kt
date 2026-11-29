@@ -50,6 +50,7 @@ import com.damon.mobilebox.data.watch.WatchRecord
 import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.components.SectionCard
+import com.damon.mobilebox.ui.components.statusBarTopPadding
 import com.damon.mobilebox.ui.components.NavGlyph
 import com.damon.mobilebox.ui.components.NavGlyphIcon
 import com.damon.mobilebox.ui.theme.MotionTokens
@@ -192,7 +193,7 @@ fun ProfileScreen(
     val history by WatchStore.history.collectAsState()
     val effectiveStats = remember(stats, history) { stats ?: buildViewingStats(history) }
 
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarTop = statusBarTopPadding()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = statusBarTop + 6.dp, bottom = 100.dp) // 沉浸式贯穿状态栏，底部留出悬浮导航栏安全区

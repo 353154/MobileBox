@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,7 +38,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
@@ -118,6 +116,7 @@ import com.damon.mobilebox.ui.components.HomeBaseColor
 import com.damon.mobilebox.ui.components.HomeScrim
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.PosterPlaceholder
+import com.damon.mobilebox.ui.components.statusBarTopPadding
 import com.damon.mobilebox.ui.components.StandardPullToRefreshBox
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.homeTextColors
@@ -294,8 +293,7 @@ fun TmdbHomeContent(
         .coerceIn(480.dp, 780.dp)
     val heroHeightPx = with(density) { heroHeight.toPx() }
     // 状态栏高度：B 层视口从状态栏下沿开始，滚上去的内容不会钻进挖孔/时间旁边。
-    val statusBarTopPx = WindowInsets.statusBars.getTop(density)
-    val statusBarTop = with(density) { statusBarTopPx.toDp() }
+    val statusBarTop = statusBarTopPadding()
 
     val pageCount = heroEntries.size.coerceAtLeast(1) * 1000
     val pagerState = rememberPagerState(

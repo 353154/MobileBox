@@ -505,7 +505,8 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B58 | `fed6ec1` | TMDB Key 弹窗三处装配收成 `TmdbKeyDialogs`，删掉纯转发的 `hasBuiltInKey`；新增 R22 |
 | B59 | `4149367` | 17sp Bold 的标题 11 处收成 `AppTypography.title()`，新增 R23；D-13 的第二半核完定为「不改」 |
 | B60 | `222b44a` | toast 浮层的 9 个动画参数两份逐字相同，收成 `ToastHost`；观影列表那份手感不同，记为 D-27 |
-| B61 | 本批 | 设置页与观影列表的沉浸式顶栏逐字相同，收成 `GlassTopBar`，连带收掉页面底色与状态栏留白两段判断 |
+| B61 | `fdab54b` | 设置页与观影列表的沉浸式顶栏逐字相同，收成 `GlassTopBar`，连带收掉页面底色与状态栏留白两段判断 |
+| B62 | 本批 | 把 B61 建好的 `statusBarTopPadding()` 剩下的 3 处手写迁移完，兑现「建抽象必须迁完调用方」 |
 
 ### 记账订正
 
@@ -1287,3 +1288,32 @@ B55/B56/B57/B58/B59 的相关页面逐项看过。
 表现为命令挂几分钟、输出文件一直为空。`api.github.com` 与 `github.com` 的连通性是 200，
 问题不在网络。改成一次性 token URL 加 `-c credential.helper=`（禁用弹窗）即可，
 输出里的 token 需要用 `-replace` 遮掉再打日志。
+
+## B62 · 把 `statusBarTopPadding()` 的调用方迁完
+
+B61 建了这个函数，但只替换了自己动过的两处（设置页、观影列表）。B61 段里写明收它的理由不是省行数，
+而是「将来换 insets API 只改一处」——只要剩下的手写还在，这句话就是假的。本批把剩下 3 处迁完：
+
+| 文件 | 原来 | 现在 |
+| :--- | :--- | :--- |
+| `MovieDetailScreen:261` | `WindowInsets.statusBars.asPaddingValues().calculateTopPadding()` | `statusBarTopPadding()` |
+| `ProfileScreen:195` | 同上 | 同上 |
+| `TmdbHomeContent:297` | `WindowInsets.statusBars.getTop(density)`，再 `toDp()` 派生 dp | `statusBarTopPadding()` |
+
+前两处是逐字相同的串。`TmdbHomeContent` 是 px 变体：原先把 px 当原始值，dp 由它派生。
+迁过来后那个 px 中间量没人用了，`-Werror` 立刻报
+`e: warnings found and -Werror specified` + `w: TmdbHomeContent.kt:299 Variable 'statusBarTopPx' is never used`。
+这正是 `allWarningsAsErrors` 的价值——手写的派生链在收敛后自然塌掉，编译器会点出来，不用靠肉眼找。
+删掉该行后 `WindowInsets`、`statusBars` 两个 import 也成了孤儿，一并删除。
+
+顺带记一个扫描方法的观察：`MovieDetailScreen` 与 `ProfileScreen` 用的是
+`import androidx.compose.foundation.layout.*`，前缀 `WindowInsets.statusBars.asPaddingValues()` 在这两个文件里
+**没有任何 import 行指向它**。按符号内容找（`rg` 全文搜代码串）能命中；按 import 行归类就会漏掉整类文件。
+B57/B59/B60/B61 的扫描都是按内容找的，所以没踩到这条；但它值得记在案上，作为「重复块扫描不能按 import 归类」的说明。
+
+验证：`verifyArchitecture` 20 条通过、159 个 JVM 用例全绿、`:app:assembleDebug` 通过。
+真机（CPH2723 / API 37）装新包后看三页：首页 hero（B 层视口仍从状态栏下沿起、滚动止步未变）、
+影片详情（海报仍顶到状态栏，片名与元信息落点未变）、我的（首卡顶部留白未变）。
+
+代码 +6 / −6：三处调用点各一行，`TmdbHomeContent` 另删一个中间量与两个 import。
+

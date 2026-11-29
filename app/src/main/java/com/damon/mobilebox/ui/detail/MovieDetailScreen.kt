@@ -98,6 +98,7 @@ import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.ui.components.AmbientBackdrop
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.StandardDialog
+import com.damon.mobilebox.ui.components.statusBarTopPadding
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.toLoadableImageUrl
 import com.damon.mobilebox.ui.components.rememberRetryableImageRequest
@@ -258,7 +259,7 @@ fun MovieDetailScreen(
     // 修法不是给内容加 padding（那会让首屏片名整体下移、脱离海报底部），
     // 而是把「视口本身」下移到状态栏下沿，再让首块高度减去同一数值 ——
     // 片名底部仍落在 heroHeight 处，首屏视觉零变化；而滚动止步于状态栏下沿。
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarTop = statusBarTopPadding()
 
     // ---- TMDB 条目入口（首页 Hero 轮播）----
     // 从轮播进来只有 tmdbId，页面上的一切以 TMDB 为准；播放源靠片名回订阅源现搜。
