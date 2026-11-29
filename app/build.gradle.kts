@@ -170,7 +170,11 @@ val archRules = listOf(
     // 只盯已经收敛成令牌的那几个色值：别处再写字面量，就等于把「改一处」变回「改七处」。
     ArchitectureRule("kt", Regex("""(?i)0xFF(?:111418|5A616B|EDF1F7|A9B2C0|1B2028|8E8E93)\b"""),
         "海报字色与语义色只在 ui/theme 定义，别处引用令牌（R16）",
-        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/theme/")
+        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/theme/"),
+    // B42 删掉 Hilt/KSP 之后补的闸门：进程级服务是 object + 显式 init，没有容器。
+    // 有人想「顺手加个 @Inject」时，这里会在编译前失败，而不是悄悄把注解处理器装回来。
+    ArchitectureRule("kt", Regex("""import\s+dagger\.|@HiltAndroidApp|@AndroidEntryPoint|@HiltViewModel|@Module\b|@Provides\b"""),
+        "不使用依赖注入框架：进程级服务用 object + 显式 init（R17）")
 )
 
 val verifyArchitecture by tasks.registering {

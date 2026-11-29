@@ -485,6 +485,10 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B38 | `687dce4` | A-3 第七步：TMDB 仓库拆成 12 个文件（1737 → 203 行） |
 | B39 | `1a36bf4` | A-5：浅色分组页底色与浅底字色收敛成令牌 |
 | B40 | `2dec668` | 补齐 B32–B39 记账，A-1 / A-3 / A-5 / D-1 / T-1 结项 |
+| B41 | `1572252` | 偏好初值只读一次，消除 B31 遗留的回填竞态（127 例由 1 红转全绿） |
+| B42 | `53f3cf9` | 移除已无注入点的 Hilt/KSP；D-9 结项 |
+| B43 | `e6d9406` | 删除零调用的 `StandardPosterCard`（净 −275 行） |
+| B44 | 本批 | 新增 R17：禁止重新引入依赖注入框架，含正反例验证 |
 
 ### 记账订正
 
@@ -551,3 +555,19 @@ key 的持有者、`AppNavigation` 在 detail 路由写入它——保留，文�
 
 验证：`verifyArchitecture` 通过；127 个 JVM 用例全绿；`:app:assembleDebug` 通过。
 未装机——本批不动 UI 行为（删的是零调用函数）。
+
+## B44 · R17：依赖注入回归闸门
+
+B42 删掉了 Hilt/KSP，但删除本身不留痕迹：任何人想「顺手加个 `@Inject`」，只要同时把依赖
+加回构建脚本就能通过编译，已有的 12 条规则一条也不会响。把已消除的混乱变成机器可执行的
+约束，是这一轮治理区别于一次性清理的地方。
+
+R17 匹配 Kotlin 中的 `import dagger.*`，以及 `@HiltAndroidApp` / `@AndroidEntryPoint` /
+`@HiltViewModel` / `@Module` / `@Provides` 五个注解。
+
+按 RULES.md 对新增规则的硬要求做三步验证：
+
+1. 现状通过——13 条规则全绿，没有现存违规；
+2. 埋入反例 `TempInjectProbe.kt`（`import dagger.hilt.android.HiltAndroidApp` 加
+   `@HiltAndroidApp`）→ 在 `:3` 与 `:5` 两处报 R17，构建在 `preBuild` 阶段中断（exit 1）；
+3. 移除反例 → 恢复绿。

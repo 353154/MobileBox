@@ -16,6 +16,7 @@
 | R14 | 观影数据不反向依赖 TMDB | `data/watch` 中对 `data/tmdb` 的直接导入与限定引用；片名归一用 `core/text` | B9 |
 | R15 | TMDB 元数据层不认识采集源 | `data/tmdb` 中对 `data/tvbox` 的直接导入与限定引用；找源编排放 `data/source` | B11 |
 | R16 | 已收敛的色值不能在其他文件重写 | `ui/theme` 之外出现 `0xFF111418`、`0xFF5A616B`、`0xFFEDF1F7`、`0xFFA9B2C0`、`0xFF1B2028`、`0xFF8E8E93` 字面量；只盯已成为令牌的取值，不影响页面自有配色 | B22 |
+| R17 | 不引入依赖注入框架 | Kotlin 中的 `import dagger.*` 与 `@HiltAndroidApp` / `@AndroidEntryPoint` / `@HiltViewModel` / `@Module` / `@Provides`；进程级服务一律 `object` + 显式 `init(context)` | B42 |
 
 新增规则须先迁移全部现存违规用法，并能用真实调用及反例验证。尚未迁移的候选项见 [TASKS.md](TASKS.md)，不当成现行规则。
 
