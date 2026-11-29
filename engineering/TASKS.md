@@ -26,7 +26,8 @@
 | D-15 | 待办（B38 发现） | `TmdbCache` 的磁盘键是 `标题|年份|类型`，不含语言 | 现在语言是常量 `zh-CN` 所以无影响；一旦语言跟随设置就会把旧语言的条目当本语言结果复用。等语言可配时一起改，并处理已有磁盘缓存 |
 | D-16 | 已完成（B45） | `searchPeople` 的 role 映射缺 `"Production"` 分支，同一人在搜索页显示「影人」、在热门人物页显示「制片」 | 三份映射（`TmdbPeople` 两处 + `TmdbSearch` 一处）并成 `TmdbPersonRole.kt` 的 `tmdbDepartmentLabel(department, fallback)`；**默认值不合并**，热门人物页给「演员」、搜索页给「影人」，两处语境不同。行为变化：搜索页的 `Production` 从「影人」变「制片」（缺分支是遗漏，不是口径）。`TmdbPersonRoleTest` 5 条钉住四种身份、null/未知/空白、以及大小写敏感 |
 | D-8 | 已修复（B27） | 宽松 `SimpleDateFormat` 让紧凑格式吞掉带连字符的 EPG 时间，把 `2026-01-28 16:00:00` 解析成 2025-11-30 的乱值，整张节目单错位 | B27 给每条格式配一个形状正则，先筛形状再宽松解析；仪器化 XMLTV 用例 + 5 个 JVM 用例锁定。原始三种写法都仍被接受，历史数据不误拒 |
-| T-1 | 已覆盖 | 137 个 JVM 用例 + 21 个仪器化用例 | JVM 侧新增订阅结构解析 10 条（`parseSubscriptionContent` 可测入口）与路由编解码 14 条；仪器化侧新增 `resolveRelativeUrl` 6 条（JVM 里 `Uri.parse` 是抛 "not mocked" 的桩，异常还会被函数自己的 catch 吞掉，看着像通过）与路由真机契约 7 条。仍然是本地回归工具，不进 CI（runner 上没有设备） |
+| D-17 | 已完成（B47） | `TmdbSearchItem → TmdbMeta` 的构造抄了四份（`TmdbListFeed` 两处、`TmdbHomeRows.trending`、`TmdbSearch.searchCatalog`），加字段要改四处。与 D-16 同一形状，只是那处已经漏了 | 抽成 `toTmdbMeta(fallbackMediaType)`，主源码净 −63 行；过滤门槛（要海报 / 标题非空 / 要 backdrop）留在各调用方，不并成参数越来越多的函数。`TmdbMetaMappingTest` 7 条钉住字段复制、`media_type` 兜底、标题四级兜底、剧集日期与类型翻译 |
+| T-1 | 已覆盖 | 144 个 JVM 用例 + 21 个仪器化用例 | JVM 侧新增订阅结构解析 10 条（`parseSubscriptionContent` 可测入口）与路由编解码 14 条；仪器化侧新增 `resolveRelativeUrl` 6 条（JVM 里 `Uri.parse` 是抛 "not mocked" 的桩，异常还会被函数自己的 catch 吞掉，看着像通过）与路由真机契约 7 条。仍然是本地回归工具，不进 CI（runner 上没有设备） |
 | T-2 | 已接入 | CI 工作流已声明架构检查、JVM 测试与 release 构建 | 已推送 `main`（2026-11-29，`6892f98..3d067e2`），工作流随推送执行；本轮结论未以 CI 为依据 |
 | T-3 | 待评估 | Gradle 文本规则只能发现特定写法 | 如果规则出现误报或需约束依赖图，再考虑 AST / Lint；先不加整套格式治理工具 |
 | T-4 | 已接入 | `:app` 打开 `allWarningsAsErrors`（B18），Debug、单测与 Release 三个 Kotlin 编译任务全量重编译通过；反例（未使用局部变量）立即失败 | 若依赖升级带来成片新告警，逐个修或定点 `@Suppress` 并写明原因；不要整体关掉开关 |

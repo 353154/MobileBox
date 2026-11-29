@@ -490,7 +490,8 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B43 | `e6d9406` | 删除零调用的 `StandardPosterCard`（净 −275 行） |
 | B44 | `b92df99` | 新增 R17：禁止重新引入依赖注入框架，含正反例验证 |
 | B45 | `2f6bfdc` | TMDB 人物身份映射三份并一份，补回搜索页漏掉的「制片」（D-16） |
-| B46 | 本批 | 行缓存补上过期清理与 96 行上限，注释与实现对齐（D-14） |
+| B46 | `f233ee0` | 行缓存补上过期清理与 96 行上限，注释与实现对齐（D-14） |
+| B47 | 本批 | 列表项 → 卡片模型的映射收成一份（原抄四份），补 7 条用例 |
 
 ### 记账订正
 
@@ -638,3 +639,30 @@ D-16，备注里写着「要先确认文案口径」，其实唯一需要决定�
 
 验证：`verifyArchitecture` 14 条规则通过；137 个 JVM 用例全绿（B45 的 132 + 本批 5）；
 `:app:assembleDebug` 通过。未装机——缓存策略不改任何可见输出，且装机仍被签名不匹配挡着。
+
+## B47 · 列表项到卡片模型的映射收成一份
+
+`TmdbSearchItem → TmdbMeta` 的构造原本逐字段抄了四份：`TmdbListFeed.list`、
+`TmdbListFeed.listPaged`、`TmdbHomeRows.trending`，以及 `TmdbSearch.searchCatalog` 里的
+`mapSearchItems`。四份的字段赋值完全一致，差异只有两处：`mediaType` 的兜底写法
+（`discover` 的响应不带 `media_type`，要用调用方给的类型；`trending` 的响应一定带，
+所以那边写成了 `?: "movie"` 这条永不触发的死分支），以及各自的过滤门槛。
+
+抽成 `TmdbMetaMapping.kt` 里的 `TmdbSearchItem.toTmdbMeta(fallbackMediaType)`，四处各剩一行。
+主源码净 −63 行。
+
+**判空与过滤没有一起并进来**，三种调用族本来就要不同的门槛：横滑要求有竖版海报、
+搜索页要求标题非空、trending 要求有 `backdrop` 且概览优先级不同。并进来只会得到一个参数
+越来越多的函数——这正是 B45 反对的那类「为形式统一而合并语义不同的概念」。
+
+同一形状的漏抄在本仓已经出过一次：D-16 三份人物身份映射里有一份少了 `Production`，
+同一个人在热门页显示「制片」、在搜索页显示「影人」。四处构造比三处更容易漏，
+所以这一批的价值不在于省下的 63 行，而在于「加字段只需改一处」。
+
+`TmdbMetaMappingTest` 7 条：逐字段复制；`media_type` 缺失时用调用方类型、自带时优先自带的；
+标题的四级兜底（`title` → `name` → `original_title` → `original_name`）；剧集的
+`first_air_date` 同样进 `year`/`releaseDate`；`genre_ids` 翻成中文并丢弃未知 id；
+缺字段时落到空串而不是 null 或占位符（UI 靠这一点判断「没有海报」）。
+
+验证：`verifyArchitecture` 14 条规则通过；144 个 JVM 用例全绿（B46 的 137 + 本批 7）；
+`:app:assembleDebug` 通过。未装机——映射是纯函数，且装机仍被签名不匹配挡着。

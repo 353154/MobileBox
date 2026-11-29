@@ -64,22 +64,7 @@ internal object TmdbListFeed {
         val items = parsed?.results.orEmpty()
             .filter { it.id > 0 && !it.posterPath.isNullOrBlank() }
             .mapNotNull { item ->
-                val title = item.displayTitle.trim()
-                if (title.isEmpty()) return@mapNotNull null
-                TmdbMeta(
-                    tmdbId = item.id,
-                    mediaType = item.mediaType ?: mediaType,
-                    title = title,
-                    overview = item.overview.orEmpty().trim(),
-                    voteAverage = item.voteAverage ?: 0.0,
-                    voteCount = item.voteCount ?: 0,
-                    year = item.yearText,
-                    releaseDate = item.dateText,
-                    genres = TmdbGenreZh.fromIds(item.genreIds),
-                    posterUrl = TmdbImage.poster(item.posterPath),
-                    backdropUrl = TmdbImage.backdrop(item.backdropPath),
-                    updatedAt = System.currentTimeMillis()
-                )
+                item.toTmdbMeta(mediaType).takeIf { it.title.isNotEmpty() }
             }
             .distinctBy { it.title }
             .take(limit)
@@ -107,22 +92,7 @@ internal object TmdbListFeed {
         val items = rawResults
             .filter { it.id > 0 && !it.posterPath.isNullOrBlank() }
             .mapNotNull { item ->
-                val title = item.displayTitle.trim()
-                if (title.isEmpty()) return@mapNotNull null
-                TmdbMeta(
-                    tmdbId = item.id,
-                    mediaType = item.mediaType ?: mediaType,
-                    title = title,
-                    overview = item.overview.orEmpty().trim(),
-                    voteAverage = item.voteAverage ?: 0.0,
-                    voteCount = item.voteCount ?: 0,
-                    year = item.yearText,
-                    releaseDate = item.dateText,
-                    genres = TmdbGenreZh.fromIds(item.genreIds),
-                    posterUrl = TmdbImage.poster(item.posterPath),
-                    backdropUrl = TmdbImage.backdrop(item.backdropPath),
-                    updatedAt = System.currentTimeMillis()
-                )
+                item.toTmdbMeta(mediaType).takeIf { it.title.isNotEmpty() }
             }
             .distinctBy { "${it.mediaType}:${it.tmdbId}" }
         items.forEach { TmdbMetaIndex.remember(it) }
