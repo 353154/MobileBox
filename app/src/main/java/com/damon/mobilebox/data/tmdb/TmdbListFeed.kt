@@ -28,7 +28,7 @@ internal object TmdbListFeed {
     private const val MAX_ROWS = 96
 
     /** 以「路径 + limit + 全部 query」为 key 的 30 分钟内存缓存，过期即清，超出上限按最久未用淘汰。 */
-    private val rowCache = TmdbRowCache(ROW_TTL_MS, MAX_ROWS)
+    private val rowCache = TmdbMemoryCache<List<TmdbMeta>>(ROW_TTL_MS, MAX_ROWS)
 
     private val gson = Gson()
 

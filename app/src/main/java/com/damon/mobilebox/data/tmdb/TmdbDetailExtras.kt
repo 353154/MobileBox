@@ -1,6 +1,5 @@
 package com.damon.mobilebox.data.tmdb
 
-import android.os.SystemClock
 import com.google.gson.Gson
 
 /**
@@ -10,6 +9,10 @@ import com.google.gson.Gson
  * 为什么单独成文件：它们都不构成 [TmdbMeta] 本体，失败时 UI 整块隐藏，
  * 因此各带一份「空结果也缓存」的 6 小时缓存。这份缓存语义与条目本体、首页行都不同，
  * 混在一起时很容易把某个块的 TTL 套到另一个上。
+ *
+ * 四个缓存的 key 都含 tmdbId，也就是「用户看过多少部片就有多少条」，所以都走
+ * [TmdbMemoryCache] 的过期清理与上限淘汰 —— 之前它们各自是裸 map，TTL 只用于
+ * 「不返回」，条目从不被清理（见 B48）。
  */
 internal object TmdbDetailExtras {
 
@@ -17,10 +20,16 @@ internal object TmdbDetailExtras {
 
     private const val DETAIL_EXTRA_TTL_MS = 6L * 60 * 60 * 1000
 
+    /**
+     * 三个块各自的 key 都含 tmdbId —— 也就是「用户看过多少部片就有多少条」。
+     * 上限按一次会话的合理浏览深度取，超出的按最久未用淘汰，最多让下次访问多打一次请求。
+     */
+    private const val MAX_ENTRIES = 64
+
     // ---------------- 详情页：相关作品 ----------------
 
-    private class RelatedEntry(val at: Long, val items: List<TmdbRelatedWork>)
-    private val relatedCache = java.util.concurrent.ConcurrentHashMap<String, RelatedEntry>()
+    private val relatedCache =
+        TmdbMemoryCache<List<TmdbRelatedWork>>(DETAIL_EXTRA_TTL_MS, MAX_ENTRIES)
 
     /**
      * 「相关作品」：优先 `/recommendations`（相关性更高），空结果回退 `/similar`。
@@ -30,9 +39,7 @@ internal object TmdbDetailExtras {
     suspend fun relatedWorks(mediaType: String, tmdbId: Int): List<TmdbRelatedWork> {
         if (tmdbId <= 0 || mediaType.isBlank()) return emptyList()
         val key = "$mediaType:$tmdbId"
-        relatedCache[key]?.let {
-            if (SystemClock.elapsedRealtime() - it.at < DETAIL_EXTRA_TTL_MS) return it.items
-        }
+        relatedCache.get(key)?.let { return it }
         val params = mapOf("language" to LANGUAGE)
         val paths = listOf(
             "/3/$mediaType/$tmdbId/recommendations",
@@ -58,19 +65,18 @@ internal object TmdbDetailExtras {
                 )
             }.distinctBy { it.tmdbId }.take(12)
             if (items.isNotEmpty()) {
-                relatedCache[key] = RelatedEntry(SystemClock.elapsedRealtime(), items)
+                relatedCache.put(key, items)
                 return items
             }
         }
         // 空结果也缓存，避免每次进详情页都打两遍接口。
-        relatedCache[key] = RelatedEntry(SystemClock.elapsedRealtime(), emptyList())
+        relatedCache.put(key, emptyList())
         return emptyList()
     }
 
     // ---------------- 详情页：预告片 ----------------
 
-    private class VideoEntry(val at: Long, val items: List<TmdbVideo>)
-    private val videoCache = java.util.concurrent.ConcurrentHashMap<String, VideoEntry>()
+    private val videoCache = TmdbMemoryCache<List<TmdbVideo>>(DETAIL_EXTRA_TTL_MS, MAX_ENTRIES)
 
     /**
      * `/3/{type}/{id}/videos`。**必须不带 `language`**：实测 `language=zh-CN` 会返回
@@ -81,9 +87,7 @@ internal object TmdbDetailExtras {
     suspend fun videos(mediaType: String, tmdbId: Int): List<TmdbVideo> {
         if (tmdbId <= 0 || mediaType.isBlank()) return emptyList()
         val key = "$mediaType:$tmdbId"
-        videoCache[key]?.let {
-            if (SystemClock.elapsedRealtime() - it.at < DETAIL_EXTRA_TTL_MS) return it.items
-        }
+        videoCache.get(key)?.let { return it }
         val results = TmdbTransport.request("/3/$mediaType/$tmdbId/videos", emptyMap())?.let { body ->
             runCatching { gson.fromJson(body, TmdbVideoResponse::class.java) }
                 .getOrNull()?.results
@@ -111,29 +115,27 @@ internal object TmdbDetailExtras {
                     official = it.official == true
                 )
             }
-        videoCache[key] = VideoEntry(SystemClock.elapsedRealtime(), items)
+        videoCache.put(key, items)
         return items
     }
 
     // ---------------- 详情页：分集剧照 ----------------
 
-    private class EpisodeEntry(val at: Long, val items: Map<Int, TmdbEpisodeInfo>)
-    private val episodeCache = java.util.concurrent.ConcurrentHashMap<String, EpisodeEntry>()
+    private val episodeCache =
+        TmdbMemoryCache<Map<Int, TmdbEpisodeInfo>>(DETAIL_EXTRA_TTL_MS, MAX_ENTRIES)
     private val seasonBriefCache =
-        java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, List<TmdbSeasonBrief>>>()
+        TmdbMemoryCache<List<TmdbSeasonBrief>>(DETAIL_EXTRA_TTL_MS, MAX_ENTRIES)
 
     /** `/3/tv/{id}` 顶层的 seasons（排除 season 0 特别篇），按季号升序。 */
     private suspend fun seasonBriefs(tmdbId: Int): List<TmdbSeasonBrief> {
-        seasonBriefCache[tmdbId]?.let { (at, list) ->
-            if (SystemClock.elapsedRealtime() - at < DETAIL_EXTRA_TTL_MS) return list
-        }
+        seasonBriefCache.get(tmdbId.toString())?.let { return it }
         val body = TmdbTransport.request("/3/tv/$tmdbId", mapOf("language" to LANGUAGE)) ?: return emptyList()
         val seasons = runCatching { gson.fromJson(body, TmdbSeasonListResponse::class.java) }
             .getOrNull()?.seasons.orEmpty()
             .filter { it.seasonNumber > 0 && it.episodeCount > 0 }
             .sortedBy { it.seasonNumber }
         if (seasons.isNotEmpty()) {
-            seasonBriefCache[tmdbId] = SystemClock.elapsedRealtime() to seasons
+            seasonBriefCache.put(tmdbId.toString(), seasons)
         }
         return seasons
     }
@@ -149,9 +151,7 @@ internal object TmdbDetailExtras {
     suspend fun episodeInfos(tmdbId: Int, episodeCount: Int): Map<Int, TmdbEpisodeInfo> {
         if (tmdbId <= 0 || episodeCount <= 1) return emptyMap()
         val key = "tv:$tmdbId:$episodeCount"
-        episodeCache[key]?.let {
-            if (SystemClock.elapsedRealtime() - it.at < DETAIL_EXTRA_TTL_MS) return it.items
-        }
+        episodeCache.get(key)?.let { return it }
         val seasons = seasonBriefs(tmdbId)
         if (seasons.isEmpty()) return emptyMap()
 
@@ -191,7 +191,7 @@ internal object TmdbDetailExtras {
             }
         }
         val map: Map<Int, TmdbEpisodeInfo> = result.toMap()
-        episodeCache[key] = EpisodeEntry(SystemClock.elapsedRealtime(), map)
+        episodeCache.put(key, map)
         return map
     }
 }
