@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +43,7 @@ import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.tvbox.TvBoxSite
 import com.damon.mobilebox.data.watch.WebDavConfig
 import com.damon.mobilebox.ui.components.ColorPickerDialog
+import com.damon.mobilebox.ui.components.SectionCard
 import com.damon.mobilebox.ui.components.CupertinoSwitch
 import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.components.HapticStrength
@@ -122,12 +122,7 @@ fun ModernSettingsScreen(
         // 数据源订阅管理分组
         item {
             SettingSectionHeader("影视数据源")
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
+            SectionCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     SettingRowItem(
                         icon = Icons.Default.Storage,
@@ -254,12 +249,7 @@ fun ModernSettingsScreen(
         // 主题个性化分组
         item {
             SettingSectionHeader("外观与主题")
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
+            SectionCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     // 1. 深浅色模式切换
                     SettingRowItem(
@@ -341,12 +331,7 @@ fun ModernSettingsScreen(
         // 播放行为（画中画 / 后台播放）
         item {
             SettingSectionHeader("播放设置")
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
+            SectionCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     // 解码内核固定为 Media3 ExoPlayer，不是可配置项，故不在设置页占位。
                     // 双核 IJK / MPV 属 Step 3.1，用户已明确跳过。
@@ -415,12 +400,7 @@ fun ModernSettingsScreen(
         // 交互与触觉微反馈设置（默认关闭，支持跟随系统与自定义强度档位）
         item {
             SettingSectionHeader("交互与触觉")
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
+            SectionCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     // 1. 触觉反馈总开关
                     Row(
@@ -473,12 +453,7 @@ fun ModernSettingsScreen(
         // 云端同步（WebDAV）
         item {
             SettingSectionHeader("云端同步")
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
+            SectionCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     SettingRowItem(
                         icon = Icons.Default.Cloud,
@@ -497,12 +472,7 @@ fun ModernSettingsScreen(
         // 系统信息
         item {
             SettingSectionHeader("系统关于")
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
+            SectionCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     SettingRowItem(
                         icon = Icons.Default.Info,

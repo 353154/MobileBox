@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -50,6 +49,7 @@ import com.damon.mobilebox.data.watch.FavoriteItem
 import com.damon.mobilebox.data.watch.WatchRecord
 import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.ui.components.HapticHelper
+import com.damon.mobilebox.ui.components.SectionCard
 import com.damon.mobilebox.ui.components.NavGlyph
 import com.damon.mobilebox.ui.components.NavGlyphIcon
 import com.damon.mobilebox.ui.theme.MotionTokens
@@ -721,7 +721,7 @@ private fun ProfileSectionCard(
     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
         Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         Spacer(modifier = Modifier.height(8.dp))
-        Card(
+        SectionCard(
             onClick = onClick,
             interactionSource = interactionSource,
             // 高度自适应：两行文字 + 系统字体放大时，固定 68dp 会把第二行裁掉
@@ -731,11 +731,7 @@ private fun ProfileSectionCard(
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                },
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                }
         ) {
             Row(
                 modifier = Modifier

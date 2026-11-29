@@ -500,7 +500,8 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B53 | `f2d665a` | 删除四段「注释承诺了、代码已经不这样做」的残留（净 −28 行） |
 | B54 | `2f2d5f8` | TMDB 类型中文名三份映射并一份，删除 `TmdbGenreNames`；修掉「纪录 / 纪录片」的静默失配（D-21） |
 | B55 | `a14c296` | 手写的按压缩放 14 处收成 `rememberPressScale`，新增 R20 闸门（净 −37 行） |
-| B56 | 本批 | 播放器数据源两份完全相同的配置收成一份，新增 R21 |
+| B56 | `fce069d` | 播放器数据源两份完全相同的配置收成一份，新增 R21 |
+| B57 | 本批 | 设置类分组卡的外观收成 `SectionCard`（7 处 → 1 处定义） |
 
 ### 记账订正
 
@@ -1023,3 +1024,47 @@ R21 封住复发，同样用探针验证（一个只写 `DefaultHttpDataSource.F
 验证：`verifyArchitecture` 18 条规则通过；159 个 JVM 用例全绿；`:app:assembleDebug` 通过
 （全量 46 个任务重跑）。**未验证真机播放**——两份配置的等价性靠逐字比对得出，
 没有装机条件；等签名问题解决后，直播预览与正片各播一个源即可确认。
+
+## B57 · 设置类分组卡的外观收成一份
+
+同一轮扫描的第三条：设置页里 6 个分组的 `Card` 参数四行逐字相同——
+
+```kotlin
+shape = RoundedCornerShape(16.dp),
+colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+```
+
+观影列表的 `ProfileSectionCard` 也是同一套（它是带点击的 `Card` 重载）。7 处。改一次圆角或描边
+要改 7 遍，漏一处就是「这块卡片看着比旁边硬一点」——用户说不清哪里不对，只能感觉不齐。
+
+抽成 `ui/components/SectionCard.kt`，两个重载：不带点击、带 `onClick` 与 `interactionSource`
+（后者让 B55 的 `rememberPressScale` 能作用在卡片上）。外观在私有 `SectionCardImpl` 里定义一次，
+两个公开重载只决定用 `Card` 的哪个重载。
+
+**只接管外观，没有接管内边距**。设置页的内容是 `Column(padding 16.dp)`，观影胶囊是
+`Row(padding 16/12)`。加一个 `contentPadding: Dp` 参数会让观影胶囊那处别扭
+（它是横竖不同的内边距）——这就是「不要为形式统一而合并语义不同概念」。
+
+### 为什么不给这条立架构规则
+
+试过两个方向，都不成立：
+
+- 拦「16dp + surface + 描边」这个组合，得写成跨四行的正则。格式化一改（换行位置、参数顺序）
+  就漏，而且 Compose 的 `Card` 参数本来就是就地配置的常态写法。
+- 拦 `outlineVariant.copy(alpha = 0.35f)` 这个描边值：它还被 TMDB Key 说明卡的 `Surface` 与
+  刷新指示器用着，那两处半径与底色都不同，拦就是误报。
+
+R19 / R20 / R21 能立住，是因为它们锚定的是**一个唯一标识符或一个唯一常量**
+（`mediaType:tmdbId`、`MotionTokens.PressScale`、`DefaultHttpDataSource.Factory()`），
+不是一段排版。凭据不够就不立，写进 D-24。
+
+明确不合并的另外三处：`AnimatedMainScreen` 的 TMDB Key 说明卡（`Surface` + 12dp +
+`surfaceVariant(0.45)`，那是提示块不是分组卡）、`StandardPullToRefreshBox` 的刷新指示器
+（`CircleShape`）、`ProfileScreen` 顶部轮播卡（22dp + `surfaceVariant(0.5)` + 无描边）。
+它们只有「描边值相同」这一个共同点。
+
+验证：`verifyArchitecture` 18 条规则通过；159 个 JVM 用例全绿；`:app:assembleDebug` 通过。
+两个文件 +10 / −44，新文件 74 行（注释占大半）。未装机——外观数值一字未改，只换了承载方式；
+但视觉一致性最终要靠眼睛，等签名问题解决后应看一眼设置页六个分组与观影列表的卡片是否还齐平。
