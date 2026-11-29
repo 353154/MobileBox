@@ -295,7 +295,8 @@ internal object TmdbPeople {
                     .firstOrNull { it.isNotBlank() }.orEmpty(),
                 dateText = items.map { it.dateText }
                     .firstOrNull { it.isNotBlank() }.orEmpty(),
-                genres = TmdbGenreNames.of(first.genreIds),
+                // 时间轴一行只放两个类型标签，再多会把作品名挤掉。
+                genres = TmdbGenreZh.fromIds(first.genreIds).take(2),
                 roles = roles.take(3),
                 voteAverage = first.voteAverage ?: 0.0,
                 voteCount = first.voteCount ?: 0,

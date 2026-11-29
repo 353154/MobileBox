@@ -3,22 +3,20 @@
 // 栏位怎么摆、下拉怎么画属于那边。
 package com.damon.mobilebox.ui.search
 
+import com.damon.mobilebox.data.tmdb.TmdbGenreZh
 import com.damon.mobilebox.data.tmdb.TmdbMeta
 
-internal val RexGenreOptions: List<Pair<Int?, String>> = listOf(
-    null to "不限",
-    28 to "动作",
-    35 to "喜剧",
-    10749 to "爱情",
-    878 to "科幻",
-    9648 to "悬疑",
-    16 to "动画",
-    18 to "剧情",
-    99 to "纪录",
-    80 to "犯罪",
-    14 to "奇幻",
-    53 to "惊悚"
-)
+/**
+ * 筛选栏里的类型选项：**只决定有哪些类型、按什么顺序排**。
+ *
+ * 中文名统一从 [TmdbGenreZh.fromId] 取。这里原先自己写了一份名字表，其中 `99` 写作「纪录」，
+ * 而 `TmdbGenreZh.ID_MAP` 写作「纪录片」——同一类型两个名字。筛选当时能用纯属侥幸：
+ * `filterTmdbResults` 用 `contains` 比对（「纪录片」包含「纪录」），换个词就静默失效，
+ * 而失配的表现是「筛选不出东西」，很难归因。名字只留一份。
+ */
+internal val RexGenreOptions: List<Pair<Int?, String>> =
+    listOf(null, 28, 35, 10749, 878, 9648, 16, 18, 99, 80, 14, 53)
+        .map { id -> id to (id?.let(TmdbGenreZh::fromId) ?: "不限") }
 
 internal val RexYearOptions: List<Pair<String?, String>> = listOf(
     null to "不限",
@@ -37,9 +35,11 @@ internal fun filterTmdbResults(
     year: String?
 ): List<TmdbMeta> {
     if (genreId == null && year == null) return items
-    val targetGenreName = genreId?.let { id -> RexGenreOptions.firstOrNull { it.first == id }?.second }
+    // 用 TmdbGenreZh 的名字而不是筛选栏里那份：卡片上的 `genres` 就是它翻译出来的，
+    // 两边取同一份才不会因为「纪录 / 纪录片」这类差异静默失配。
+    val targetGenreName = genreId?.let(TmdbGenreZh::fromId).orEmpty()
     return items.filter { item ->
-        val genreMatch = targetGenreName == null || item.genres.any { it.contains(targetGenreName) }
+        val genreMatch = targetGenreName.isEmpty() || item.genres.any { it.contains(targetGenreName) }
         val y = item.year.toIntOrNull()
         val yearMatch = when (year) {
             null -> true

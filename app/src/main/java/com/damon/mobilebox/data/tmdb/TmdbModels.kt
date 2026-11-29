@@ -223,6 +223,20 @@ object TmdbGenreZh {
         return MAP[n] ?: n
     }
 
+    /**
+     * 类型 id → 中文名。`discover` 的 `with_genres` 与卡片上的类型标签必须指向同一份名字，
+     * 否则「按类型筛选」会静默失配（B54：筛选栏曾把 99 写作「纪录」，这里是「纪录片」，
+     * 靠 `contains` 才没坏）。
+     */
+    fun fromId(id: Int): String = ID_MAP[id].orEmpty()
+
+    /**
+     * `combined_credits` 只给 `genre_ids`，不给名字。movie / tv 的类型 id 是同一套编号空间，
+     * 合并成一张表即可；不在表里的 id 直接丢掉——宁可少显示一个标签，也不显示「10765」。
+     *
+     * 原先 `TmdbGenreNames` 是这张表的第二份副本（27 条一字不差），B54 合并到这里。
+     * 要限制条数的调用方自己 `take(n)`——条数是显示口径，不是类型表的一部分。
+     */
     fun fromIds(ids: List<Int>?): List<String> =
         ids.orEmpty().mapNotNull { ID_MAP[it] }.distinct()
 }
@@ -408,24 +422,6 @@ data class TmdbPersonProfile(
     val instagramId: String = "",
     val works: List<TmdbPersonWork> = emptyList()
 )
-
-/**
- * combined_credits 只给 `genre_ids`，不给名字。TMDB 的 movie / tv 类型 id 是同一套编号空间，
- * 合并成一张表即可；不在表里的 id 直接丢掉，宁可少显示一个标签也不显示「10765」。
- */
-object TmdbGenreNames {
-    private val MAP = mapOf(
-        28 to "动作", 12 to "冒险", 16 to "动画", 35 to "喜剧", 80 to "犯罪",
-        99 to "纪录片", 18 to "剧情", 10751 to "家庭", 14 to "奇幻", 36 to "历史",
-        27 to "恐怖", 10402 to "音乐", 9648 to "悬疑", 10749 to "爱情", 878 to "科幻",
-        10770 to "电视电影", 53 to "惊悚", 10752 to "战争", 37 to "西部",
-        10759 to "动作冒险", 10762 to "儿童", 10763 to "新闻", 10764 to "真人秀",
-        10765 to "科幻奇幻", 10766 to "肥皂剧", 10767 to "脱口秀", 10768 to "战争政治"
-    )
-
-    fun of(ids: List<Int>?, limit: Int = 2): List<String> =
-        ids.orEmpty().mapNotNull { MAP[it] }.distinct().take(limit)
-}
 
 /** crew 里只留用户看得懂的职位；灯光、场务这类杂职会把时间轴刷成噪音。 */
 object TmdbJobNames {

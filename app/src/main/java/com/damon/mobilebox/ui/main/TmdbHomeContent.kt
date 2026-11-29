@@ -107,6 +107,7 @@ import com.damon.mobilebox.data.tmdb.HomeCache
 import com.damon.mobilebox.data.tmdb.TmdbConfig
 import com.damon.mobilebox.ui.main.TmdbApiKeyConfigDialog
 import com.damon.mobilebox.ui.main.TmdbKeyGuideDialog
+import com.damon.mobilebox.data.tmdb.TmdbGenreZh
 import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tmdb.TmdbPerson
 import com.damon.mobilebox.data.tmdb.TmdbRepository
@@ -1350,22 +1351,19 @@ private fun PopularPeopleRowSection(
 @androidx.compose.runtime.Immutable
 private data class GenreBrowseItem(val id: Int, val name: String)
 
-private val GENRE_BROWSE_LIST = listOf(
-    GenreBrowseItem(37, "西部"),
-    GenreBrowseItem(9648, "悬疑"),
-    GenreBrowseItem(28, "动作"),
-    GenreBrowseItem(878, "科幻"),
-    GenreBrowseItem(35, "喜剧"),
-    GenreBrowseItem(16, "动画"),
-    GenreBrowseItem(80, "犯罪"),
-    GenreBrowseItem(27, "恐怖"),
-    GenreBrowseItem(10749, "爱情"),
-    GenreBrowseItem(12, "冒险"),
-    GenreBrowseItem(14, "奇幻"),
-    GenreBrowseItem(18, "剧情"),
-    GenreBrowseItem(53, "惊悚"),
-    GenreBrowseItem(99, "纪录片")
-)
+/**
+ * 离线兜底时的类型顺序（照参考图的排布）；**名字一律从 [TmdbGenreZh.fromId] 取**。
+ *
+ * 这里原先自己写了一份 14 条名字表，与 `TmdbGenreZh.ID_MAP` 是同一张表的第二份副本。
+ * 两份当时恰好一致，但只要有一边改了名，首页胶囊卡与按类型筛选用到的就是两个名字（B54）。
+ * 类型表里查不到的 id 直接丢掉，不显示空白胶囊。
+ */
+private val GENRE_BROWSE_LIST: List<GenreBrowseItem> =
+    listOf(37, 9648, 28, 878, 35, 16, 80, 27, 10749, 12, 14, 18, 53, 99)
+        .mapNotNull { id ->
+            val name = TmdbGenreZh.fromId(id)
+            if (name.isEmpty()) null else GenreBrowseItem(id, name)
+        }
 
 /**
  * 分类浏览：标题 + 横滑圆角胶囊卡（左侧 3 张错落叠放的小竖版海报 + 右侧分类名）。
