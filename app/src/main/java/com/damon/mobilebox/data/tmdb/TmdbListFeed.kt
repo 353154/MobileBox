@@ -1,6 +1,5 @@
 package com.damon.mobilebox.data.tmdb
 
-import android.os.SystemClock
 import com.google.gson.Gson
 
 /**
@@ -19,10 +18,17 @@ internal object TmdbListFeed {
      */
     const val ROW_TTL_MS = 30L * 60 * 1000
 
-    private class RowEntry(val at: Long, val items: List<TmdbMeta>)
+    /**
+     * 30 分钟内最多记住多少行。
+     *
+     * 不是拍脑袋：搜索页筛选是 11 个类型 × 8 个年份（含「不限」）= 88 种组合，加上首页四行与
+     * 常用分类行，一次会话里真正会被来回切换的不会超过这个数。设得再大只是让内存跟着涨；
+     * 设得更小则用户来回切筛选时反复走网络 —— 而后者是缓存本来要解决的问题。
+     */
+    private const val MAX_ROWS = 96
 
-    /** 以请求路径为 key 的 30 分钟内存缓存。首页四行最多四个 key，不需要淘汰策略。 */
-    private val rowCache = java.util.concurrent.ConcurrentHashMap<String, RowEntry>()
+    /** 以「路径 + limit + 全部 query」为 key 的 30 分钟内存缓存，过期即清，超出上限按最久未用淘汰。 */
+    private val rowCache = TmdbRowCache(ROW_TTL_MS, MAX_ROWS)
 
     private val gson = Gson()
 
@@ -49,13 +55,11 @@ internal object TmdbListFeed {
             extra.toSortedMap().forEach { (k, v) -> append('|').append(k).append('=').append(v) }
         }
         if (!force) {
-            rowCache[key]?.let {
-                if (SystemClock.elapsedRealtime() - it.at < ROW_TTL_MS) return it.items
-            }
+            rowCache.get(key)?.let { return it }
         }
         val params = mapOf("language" to LANGUAGE, "page" to "1") + extra
         val body = TmdbTransport.request(path, params)
-            ?: return rowCache[key]?.items.orEmpty()
+            ?: return rowCache.getLastKnown(key).orEmpty()
         val parsed = runCatching { gson.fromJson(body, TmdbSearchResponse::class.java) }.getOrNull()
         val items = parsed?.results.orEmpty()
             .filter { it.id > 0 && !it.posterPath.isNullOrBlank() }
@@ -81,7 +85,7 @@ internal object TmdbListFeed {
             .take(limit)
         if (items.isNotEmpty()) {
             items.forEach { TmdbMetaIndex.remember(it) }
-            rowCache[key] = RowEntry(SystemClock.elapsedRealtime(), items)
+            rowCache.put(key, items)
         }
         return items
     }
