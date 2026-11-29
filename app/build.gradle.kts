@@ -174,7 +174,13 @@ val archRules = listOf(
     // B42 删掉 Hilt/KSP 之后补的闸门：进程级服务是 object + 显式 init，没有容器。
     // 有人想「顺手加个 @Inject」时，这里会在编译前失败，而不是悄悄把注解处理器装回来。
     ArchitectureRule("kt", Regex("""import\s+dagger\.|@HiltAndroidApp|@AndroidEntryPoint|@HiltViewModel|@Module\b|@Provides\b"""),
-        "不使用依赖注入框架：进程级服务用 object + 显式 init（R17）")
+        "不使用依赖注入框架：进程级服务用 object + 显式 init（R17）"),
+    // B45–B50 把 TMDB 包里的七份「TTL 只判不删」内存缓存收进 TmdbMemoryCache。
+    // 内联的 `now - at < TTL` 就是那类缓存的指纹：它只决定「返不返回旧值」，
+    // 不负责清理，也不设上限。冷却/熔断那类「未来时刻」比较写成 `>` 或 `>=`，不会被这条误伤。
+    ArchitectureRule("kt", Regex("""SystemClock\.elapsedRealtime\(\)\s*-\s*[\w.]+\s*<"""),
+        "有过期语义的内存缓存统一走 TmdbMemoryCache，不内联新鲜度判断（R18）",
+        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/tmdb/.*"""))
 )
 
 val verifyArchitecture by tasks.registering {

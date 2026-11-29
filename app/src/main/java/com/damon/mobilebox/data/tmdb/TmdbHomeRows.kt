@@ -1,6 +1,5 @@
 package com.damon.mobilebox.data.tmdb
 
-import android.os.SystemClock
 import com.google.gson.Gson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -20,14 +19,13 @@ internal object TmdbHomeRows {
 
     private const val TRENDING_TTL_MS = 60L * 60 * 1000
 
-    @Volatile
-    private var trendingAt = 0L
-
-    @Volatile
-    private var trendingRegionKey = ""
-
-    @Volatile
-    private var trendingList: List<TmdbMeta> = emptyList()
+    /**
+     * 轮播缓存：key 是地区，域只有九个。
+     *
+     * 原先这里是三个 `@Volatile` 字段（时间戳、地区、列表）拼成的一份「单槽缓存」——
+     * 只能记住一个地区，切地区就把上一份扔掉。改成按地区索引的缓存后，三个字段一起消失。
+     */
+    private val trendingCache = TmdbMemoryCache<List<TmdbMeta>>(TRENDING_TTL_MS, 9)
 
     /**
      * 首页 Hero 轮播：对齐 Rex，直接拉取 TMDB 今日趋势 (`/3/trending/all/day`)，
@@ -37,12 +35,9 @@ internal object TmdbHomeRows {
      */
     suspend fun trending(limit: Int = 8, force: Boolean = false): List<TmdbMeta> {
         val regionKey = TmdbRegionParams.current().name
-        if (!force &&
-            trendingRegionKey == regionKey &&
-            trendingList.isNotEmpty() &&
-            SystemClock.elapsedRealtime() - trendingAt < TRENDING_TTL_MS
-        ) {
-            return trendingList.take(limit)
+        // 空列表不会进缓存（见下方 put 的条件），所以命中即非空。
+        if (!force) {
+            trendingCache.get(regionKey)?.let { return it.take(limit) }
         }
         val dayBody = TmdbTransport.request("/3/trending/all/day", mapOf("language" to LANGUAGE))
         val dayParsed = dayBody?.let {
@@ -70,18 +65,17 @@ internal object TmdbHomeRows {
                 !item.backdropPath.isNullOrBlank() &&
                 item.overview.isNullOrBlank()
         }
+        // 缓存**全量**候选，裁剪留给出口（take(limit)）：缓存里存的是裁过的结果，
+        // 换一个 limit 再取就只能拿到上一次裁剩的那几条 —— 这正是 D-13 的另一半。
         val items = (withOverview + withoutOverview)
             .distinctBy { it.displayTitle.trim() }
-            .take(limit)
             .map { item -> item.toTmdbMeta("movie") }
         if (items.isNotEmpty()) {
             items.forEach { TmdbMetaIndex.remember(it) }
-            trendingList = items
-            trendingRegionKey = regionKey
-            trendingAt = SystemClock.elapsedRealtime()
-            android.util.Log.d("MB-TMDB", "trending($regionKey) -> ${items.size} items")
+            trendingCache.put(regionKey, items)
+            android.util.Log.d("MB-TMDB", "trending($regionKey) -> ${items.size} items, take $limit")
         }
-        return items
+        return items.take(limit)
     }
 
     // ---------------- 首页横滑榜单 ----------------

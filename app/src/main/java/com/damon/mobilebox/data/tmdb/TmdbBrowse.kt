@@ -1,6 +1,5 @@
 package com.damon.mobilebox.data.tmdb
 
-import android.os.SystemClock
 import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.data.settings.TmdbRegionFilter
 import com.google.gson.Gson
@@ -23,10 +22,12 @@ internal object TmdbBrowse {
 
     private const val GENRE_TTL_MS = 24L * 60 * 60 * 1000
 
-    private class GenreEntry(val at: Long, val items: List<TmdbGenre>)
-
-    /** key = mediaType。类型表一天内不会变，24 小时够用；不需要淘汰。 */
-    private val genreCache = java.util.concurrent.ConcurrentHashMap<String, GenreEntry>()
+    /**
+     * key = mediaType，域只有 movie / tv 两个，类型表一天内不会变。
+     * 仍然走 [TmdbMemoryCache] 而不是裸 map：过期条目需要被真正清掉，而不是等到
+     * 下次撞上同一个 key 才覆盖（B48 的教训）。
+     */
+    private val genreCache = TmdbMemoryCache<List<TmdbGenre>>(GENRE_TTL_MS, 4)
 
     /**
      * 类型表（动作 / 喜剧 / 科幻 …），走 `/3/genre/{movie|tv}/list?language=zh-CN`。
@@ -38,12 +39,10 @@ internal object TmdbBrowse {
      */
     suspend fun genres(mediaType: String, force: Boolean = false): List<TmdbGenre> {
         if (!force) {
-            genreCache[mediaType]?.let {
-                if (SystemClock.elapsedRealtime() - it.at < GENRE_TTL_MS) return it.items
-            }
+            genreCache.get(mediaType)?.let { return it }
         }
         val body = TmdbTransport.request("/3/genre/$mediaType/list", mapOf("language" to LANGUAGE))
-            ?: return genreCache[mediaType]?.items.orEmpty()
+            ?: return genreCache.getLastKnown(mediaType).orEmpty()
         val parsed = runCatching {
             gson.fromJson(body, TmdbGenreListResponse::class.java)
         }.getOrNull()
@@ -52,7 +51,7 @@ internal object TmdbBrowse {
             if (g.id <= 0 || name.isEmpty()) null else TmdbGenre(g.id, name)
         }
         if (items.isNotEmpty()) {
-            genreCache[mediaType] = GenreEntry(SystemClock.elapsedRealtime(), items)
+            genreCache.put(mediaType, items)
         }
         return items
     }
