@@ -1212,22 +1212,14 @@ fun TmdbKeyGuideDialog(onDismiss: () -> Unit) {
 private val NavBarHeight = 54.dp
 
 /**
- * 直播页底部的渐隐高度。与首页、分类页取同一个 110dp —— 三个页面的列表
- * 在导航栏图标上方「化开」的深浅必须一致，否则切 Tab 会看到三种不同的收尾。
- */
-private val LIVE_FADE_HEIGHT = 110.dp
-
-/**
- * 是否绘制玻璃面板（填充 + 折射 + 外缘高光）。
+ * 导航栏玻璃板与屏幕左右边的留白：留白 + 圆角才读得出「悬浮」。
  *
- * **当前为 false：导航栏只有图标和文字，没有托底圆角矩形。**（用户 23:36 确认这样最好看）
- *
- * 为什么做成开关而不是删掉：这块圆的实现是对的（先 clip 再画、折射用竖直渐变），
- * 只是半透明面板在浅色页面上会近白、在深色海报上又近底色，两页观感对不上 ——
- * 面板本身成了「多余的色块」。留着开关，以后想要托底直接翻 true。
+ * 原先这里还有一个 `LIVE_FADE_HEIGHT = 110.dp` 与一个 `NavBarGlassPanel = false` 开关。
+ * 前者在直播页的渐隐改成由调用方决定后就没再被读过；后者注释写着「翻 true 就恢复托底面板」，
+ * 但面板已经改成无条件绘制，`if (NavBarGlassPanel)` 不复存在 —— 两个都是「注释承诺了、
+ * 代码已经不做」的残留（B53 删除）。渐隐高度现在只剩分类页那处仍在用的常量，
+ * 它自己注明了与首页取齐。
  */
-private const val NavBarGlassPanel = false
-/** 玻璃板与屏幕左右边的留白：留白 + 圆角才读得出「悬浮」。 */
 internal val NavBarSideMargin = 14.dp
 /** 玻璃板与底部安全区之间的留白。 */
 internal val NavBarBottomGap = 4.dp

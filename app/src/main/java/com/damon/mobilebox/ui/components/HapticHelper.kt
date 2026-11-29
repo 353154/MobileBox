@@ -103,11 +103,6 @@ object HapticHelper {
         performVibration(newStrength)
     }
 
-    /** 试震当前或指定档位 */
-    fun testVibrate(targetStrength: HapticStrength = prefs.strength) {
-        performVibration(targetStrength)
-    }
-
     /** Tab 切换、选项点击：清脆细微齿轮感 */
     fun selection() {
         if (!prefs.enabled) return

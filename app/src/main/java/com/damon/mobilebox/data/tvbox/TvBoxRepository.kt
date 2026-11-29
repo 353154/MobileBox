@@ -51,9 +51,8 @@ object TvBoxRepository {
     private val _savedSubscriptionUrl = MutableStateFlow("")
     val savedSubscriptionUrl: StateFlow<String> = _savedSubscriptionUrl.asStateFlow()
 
-    // 原始直播配置源列表 (用于下拉刷新)
-    private val _rawLives = MutableStateFlow<List<TvBoxLive>>(emptyList())
-    val rawLives: StateFlow<List<TvBoxLive>> = _rawLives.asStateFlow()
+    // 原始直播配置源列表：只在本类内部用于拼 EPG 地址与刷新，没有观察者（B53 删掉了对外的 StateFlow）
+    private val rawLives = MutableStateFlow<List<TvBoxLive>>(emptyList())
 
     // 历史订阅记录列表 (最多保留 10 条)
     private val _subscriptionHistory = MutableStateFlow<List<String>>(emptyList())
@@ -266,7 +265,7 @@ object TvBoxRepository {
 
         // 处理直播源
         val lives = config.lives ?: emptyList()
-        _rawLives.value = lives
+        rawLives.value = lives
         if (lives.isNotEmpty()) {
             CoroutineScope(Dispatchers.IO).launch {
                 syncLiveStreams(context, lives)
@@ -739,7 +738,7 @@ object TvBoxRepository {
         }
         categoryRows.clear()
         _savedSubscriptionUrl.value = ""
-        _rawLives.value = emptyList()
+        rawLives.value = emptyList()
         _currentWarehouses.value = emptyList()
         _selectedWarehouse.value = null
         _currentSites.value = emptyList()
@@ -872,7 +871,7 @@ object TvBoxRepository {
                 val liveListType = object : TypeToken<List<TvBoxLive>>() {}.type
                 val parsedLives: List<TvBoxLive>? = gson.fromJson(rawLivesJson, liveListType)
                 if (parsedLives != null) {
-                    _rawLives.value = parsedLives
+                    rawLives.value = parsedLives
                 }
             }
 
@@ -897,7 +896,7 @@ object TvBoxRepository {
                     }.getOrNull()
                 }
                 ?: emptyList()
-            loadEpg(cachedEpgUrls + _rawLives.value.mapNotNull { it.epg })
+            loadEpg(cachedEpgUrls + rawLives.value.mapNotNull { it.epg })
 
             // 冷启动异步刷新一次订阅配置里的 EPG 地址：既能补齐旧缓存缺失的字段，
             // 也能让新配置的有效模板与缓存里残留的失效域名一起进入候选列表
@@ -933,14 +932,14 @@ object TvBoxRepository {
      * 手动下拉刷新直播源，重新抓取最新的直播频道列表并智能去重
      */
     suspend fun refreshLiveStreams(context: Context): Result<List<LiveChannelGroup>> = withContext(Dispatchers.IO) {
-        var lives = _rawLives.value
+        var lives = rawLives.value
         if (lives.isEmpty()) {
             val prefs = context.tvBoxDataStore.data.firstOrNull()
             val rawLivesJson = prefs?.get(KEY_CACHED_RAW_LIVES)
             if (!rawLivesJson.isNullOrBlank()) {
                 val liveListType = object : TypeToken<List<TvBoxLive>>() {}.type
                 lives = gson.fromJson(rawLivesJson, liveListType) ?: emptyList()
-                _rawLives.value = lives
+                rawLives.value = lives
             }
         }
 
@@ -963,7 +962,7 @@ object TvBoxRepository {
                     }
                     if (config?.lives != null) {
                         lives = config.lives
-                        _rawLives.value = lives
+                        rawLives.value = lives
                         try {
                             context.tvBoxDataStore.edit { it[KEY_CACHED_RAW_LIVES] = gson.toJson(lives) }
                         } catch (e: Exception) { /* ignore */ }

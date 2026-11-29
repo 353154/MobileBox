@@ -496,7 +496,8 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B49 | `66ebe30` | 人物年表与热门人物两份缓存并入有界实现；姓名索引保留并写明理由（D-18 收尾） |
 | B50 | `c34983f` | 类型表与轮播缓存并入同一实现（轮播三分支合并），顺带修 D-13 的裁剪入缓存；新增 R18 闸门 |
 | B51 | `5326616` | ADR 0008：有过期语义的内存缓存走统一实现，同步架构文档的包内分工 |
-| B52 | 本批 | 条目唯一键 `mediaType:tmdbId` 收成 `TmdbMeta.key`，26 处内联全部替换，新增 R19 |
+| B52 | `a438931` | 条目唯一键 `mediaType:tmdbId` 收成 `TmdbMeta.key`，26 处内联全部替换，新增 R19 |
+| B53 | 本批 | 删除四段「注释承诺了、代码已经不这样做」的残留（净 −28 行） |
 
 ### 记账订正
 
@@ -805,3 +806,38 @@ R19 匹配全仓内联的 `"${x.mediaType}:${x.tmdbId}"`，反例验证同样覆
 
 验证：`verifyArchitecture` 16 条规则通过；148 个 JVM 用例全绿（B50 的 145 + 本批 3）；
 `:app:assembleDebug` 通过。未装机——键的字符串值一字未变，列表 key 与转场 seed 不可能因此改变。
+
+## B53 · 删掉「注释承诺了、代码已经不做」的残留
+
+用脚本按「函数名 / 属性名的全仓出现次数」扫了一遍零引用（510 个函数定义、1437 个属性定义）。
+第一版脚本只数 `name(` 形式，误判了四个：`::literal` 的方法引用、`runSync {` 与
+`ModernBackgroundContainer {` 的尾随 lambda 都匹配不到括号。加上 `\bname\b` 计数后误报清零。
+**这说明「零引用」这类判断不能只看一种调用写法**，否则删掉的会是活代码。
+
+真正删掉的四处，形状都一样——注释描述的是一个已经不存在的行为：
+
+- `HapticHelper.testVibrate`：包装 `performVibration` 的「试震」入口，没有调用方；
+  真正切换档位时的试震在 `setStrength` 里自己做。
+- `PosterTone.prefetchPosterTone`：注释说「供列表页在卡片图片加载完成后调用」，
+  但全仓没有列表页调用它。`PosterToneCache` 本身仍被 `rememberPosterTone` 读写，保留。
+- `AnimatedMainScreen.LIVE_FADE_HEIGHT`：注释写「与首页、分类页取同一个 110dp」，
+  直播页改由调用方决定渐隐后，这个常量再没被读过。
+- `AnimatedMainScreen.NavBarGlassPanel`：注释写「当前为 false，导航栏没有托底圆角矩形；
+  留着开关，以后想要托底直接翻 true」。实际上玻璃面板已经改成无条件绘制，
+  `if (NavBarGlassPanel)` 不复存在——**注释里的那句「当前为 false」与屏幕上的样子相反**。
+
+`TvBoxRepository.rawLives` 是另一种：它是对外的 `StateFlow`，零观察者，而内部的
+`_rawLives` 被八处读写。删掉对外那份，内部字段去掉下划线改名 `rawLives`——
+下划线前缀本来只是为了配 `asStateFlow()`。
+
+### 明确不删的：采集源协议里没被消费的字段
+
+同一轮扫描还报出 7 个零引用的数据字段：`TVBox` 订阅的 `wallpaper` / `quickSearch` /
+`filterable`，`lives` 的 `playerType`，MacCMS 的 `pagecount` / `vod_sub` / `vod_area`。
+它们由 Gson 从采集源 JSON 反射填充，**不是内部死代码，而是外部协议的映射面**：
+`quickSearch` / `filterable` 是站点能力开关，`playerType` 决定播放内核，`vod_sub` 是副标题。
+删掉它们不会让解析变快多少，却会让下一个接「快搜」或「筛选」的人重新翻 TVBox 源码。
+这条判断写进 TASKS，免得下一轮又当成死代码扫出来。
+
+验证：`verifyArchitecture` 16 条规则通过；148 个 JVM 用例全绿；`:app:assembleDebug` 通过。
+未装机——删的都是零调用代码与未使用的公开属性，可见行为不变。

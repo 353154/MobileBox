@@ -78,7 +78,8 @@ private const val DefaultBandHeightFraction = 0.22f
  *
  * 详情页 hero 高度是「0.82 屏高、限制在 420..640dp」，且海报以 Crop 铺满整屏、
  * 裁掉的是左右，所以图片纵向比例 == 屏幕纵向比例，可以直接用屏幕位置当图片位置。
- * 列表卡片预热采样与详情页采样必须走同一个函数，否则缓存键（含条带位置）对不上。
+ * 缓存键里带条带位置，所以采样处（`DetailHeroChoreography`）必须调用这里求位置，
+ * 不能自己再算一遍 —— 算出来差一点就是一次缓存 miss。
  */
 fun detailHeroBandBottomFraction(screenHeightDp: Float): Float {
     val safe = screenHeightDp.coerceAtLeast(1f)
@@ -89,27 +90,6 @@ fun detailHeroBandBottomFraction(screenHeightDp: Float): Float {
 /** 缓存键：不同屏幕高度下条带不一样，不能混用 */
 private fun toneCacheKey(url: String, bottom: Float, height: Float): String =
     "$url#${(bottom * 100).toInt()}_${(height * 100).toInt()}"
-
-/**
- * 预热采样结果（供列表页在卡片图片加载完成后调用）。
- *
- * 详情页首帧就能直接拿到已分析的 tone，不会在共享转场/交错入场动画中途
- * 突然返回结果触发整页重组 —— 那正是首次进详情页掉帧的主要来源之一。
- */
-suspend fun prefetchPosterTone(
-    context: Context,
-    url: String,
-    bandBottomFraction: Float,
-    bandHeightFraction: Float = DefaultBandHeightFraction
-) {
-    if (url.isBlank()) return
-    val bottom = bandBottomFraction.coerceIn(0.1f, 1f)
-    val height = bandHeightFraction.coerceIn(0.05f, 0.6f)
-    val key = toneCacheKey(url, bottom, height)
-    if (PosterToneCache.get(key) != null) return
-    val result = analyzePosterTone(context, url, bottom, height) ?: return
-    PosterToneCache.put(key, result)
-}
 
 /** 同一 URL 的采样结果缓存：重新进详情页不会先白后黑地闪一下 */
 private object PosterToneCache {
