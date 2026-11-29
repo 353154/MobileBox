@@ -499,7 +499,8 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B52 | `a438931` | 条目唯一键 `mediaType:tmdbId` 收成 `TmdbMeta.key`，26 处内联全部替换，新增 R19 |
 | B53 | `f2d665a` | 删除四段「注释承诺了、代码已经不这样做」的残留（净 −28 行） |
 | B54 | `2f2d5f8` | TMDB 类型中文名三份映射并一份，删除 `TmdbGenreNames`；修掉「纪录 / 纪录片」的静默失配（D-21） |
-| B55 | 本批 | 手写的按压缩放 14 处收成 `rememberPressScale`，新增 R20 闸门（净 −37 行） |
+| B55 | `a14c296` | 手写的按压缩放 14 处收成 `rememberPressScale`，新增 R20 闸门（净 −37 行） |
+| B56 | 本批 | 播放器数据源两份完全相同的配置收成一份，新增 R21 |
 
 ### 记账订正
 
@@ -989,3 +990,36 @@ rememberPressScale，不手写 collectIsPressedAsState + animateFloatAsState（R
 10 个改动文件 +36 / −135，加新文件 62 行，净 −37 行。未装机——缩放数值与三条弹簧曲线一字未改，
 行为不可能因此改变；但按压缩放是最容易被手指察觉的交互，等签名问题解决后应顺手过一遍手感，
 这一点记在 D-22。
+
+## B56 · 播放器数据源只有一份配置
+
+同一轮重复块扫描的第二条命中：`LiveStreamPreview` 与 `MobileVideoPlayer` 各自构造 ExoPlayer 时，
+都写了一遍 `DefaultHttpDataSource.Factory()`——移动端 UA、`setAllowCrossProtocolRedirects(true)`、
+20s 连接超时、25s 读取超时，**一字不差**。
+
+这条比 B54 更值得修，因为它坏起来的样子最难看：两处都可能因为源站改了 UA 判断或换了超时阈值
+而失效，但只要漏改一处，用户看到的是「直播页背景预览能播、点进去正式播放器播不了」。
+同一路视频、同一台网络，在两个地方行为不同，而这两处相隔 500 行、分属两个文件——
+这种症状几乎无法从「播不了」反推到「两份 UA 不一样」。
+
+收成 `ui/components/PlayerDataSources.kt` 的 `mobileMediaSourceFactory(context)`，两处各留三行：
+
+```kotlin
+ExoPlayer.Builder(context)
+    .setMediaSourceFactory(mobileMediaSourceFactory(context))
+    .build()
+```
+
+UA 与两个超时的取值**原样搬过来，没有重新选值**——当初为什么是 20s / 25s 没有留下记录，
+重选就是凭空改行为。KDoc 里顺手写下了一件以前只存在于两处重复代码里、谁都没写成条文的事：
+那个 `Android 14` 是**伪装值**，不代表设备真实系统版本，不要去「修正」它。
+
+R21 封住复发，同样用探针验证（一个只写 `DefaultHttpDataSource.Factory()` 的临时文件被报出
+`ProbeDataSource.kt:4`，删掉后恢复绿）。
+
+明确不做：TMDB、采集源、WebDAV 的 OkHttp 客户端仍各自配置。D-5 在 B21 就核过它们没有两组
+完全相同，R21 的措辞也把管辖范围限定在 Media3 的 HTTP 数据源。
+
+验证：`verifyArchitecture` 18 条规则通过；159 个 JVM 用例全绿；`:app:assembleDebug` 通过
+（全量 46 个任务重跑）。**未验证真机播放**——两份配置的等价性靠逐字比对得出，
+没有装机条件；等签名问题解决后，直播预览与正片各播一个源即可确认。

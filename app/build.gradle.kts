@@ -191,7 +191,12 @@ val archRules = listOf(
     // 定义文件自身要豁免——它正是那段 animateFloatAsState。
     ArchitectureRule("kt", Regex("""targetValue\s*=\s*if\s*\([^)]*[Pp]ressed[^)]*\)\s*MotionTokens\.PressScale"""),
         "按压反馈统一走 rememberPressScale，不手写 collectIsPressedAsState + animateFloatAsState（R20）",
-        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/components/PressScale.kt")
+        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/components/PressScale.kt"),
+    // B56：播放器数据源（移动端 UA / 跨协议重定向 / 超时）曾在直播预览与播放器里各写一遍，
+    // 一字不差。一处漏改的症状是「预览能播、点进去播不了」，最难归因。
+    ArchitectureRule("kt", Regex("""DefaultHttpDataSource\.Factory\(\)"""),
+        "播放器数据源统一走 ui/components/PlayerDataSources.kt（R21）",
+        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/components/PlayerDataSources.kt")
 )
 
 val verifyArchitecture by tasks.registering {

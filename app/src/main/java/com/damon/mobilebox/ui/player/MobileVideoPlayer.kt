@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.damon.mobilebox.ui.components.mobileMediaSourceFactory
 import com.damon.mobilebox.ui.components.rememberPressScale
 import com.damon.mobilebox.core.format.TimeFormat
 import com.damon.mobilebox.core.model.VideoEpisode
@@ -83,10 +84,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.damon.mobilebox.data.settings.PlaybackSettings
@@ -196,17 +194,10 @@ fun MobileVideoPlayer(
     // 是否展开横屏电视直播换台半透明抽屉
     var isChannelDrawerOpen by remember { mutableStateOf(false) }
 
-    // 初始化并持有具备移动端专有 UA 与跨协议重定向能力的 ExoPlayer
+    // 初始化并持有 ExoPlayer；UA、跨协议重定向与超时由 mobileMediaSourceFactory 统一提供
     val exoPlayer = remember(context) {
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14; MobileBox) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20000)
-            .setReadTimeoutMs(25000)
-        val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
-
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(mobileMediaSourceFactory(context))
             .build().apply {
                 playWhenReady = true
                 repeatMode = Player.REPEAT_MODE_OFF
@@ -2513,4 +2504,5 @@ private fun GestureHud(
         }
     }
 }
+
 

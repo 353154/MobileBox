@@ -20,10 +20,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 
 /**
  * 直播流的静音模糊预览层。
@@ -48,15 +45,8 @@ fun LiveStreamPreview(
     val context = LocalContext.current
 
     val exoPlayer = remember(context) {
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14; MobileBox) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20000)
-            .setReadTimeoutMs(25000)
-        val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
-
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(mobileMediaSourceFactory(context))
             .build()
             .apply {
                 volume = 0f            // 预览恒静音
@@ -126,3 +116,4 @@ fun LiveStreamPreview(
             .blur(blurRadius)
     )
 }
+
