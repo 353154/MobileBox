@@ -32,6 +32,13 @@ internal object TmdbHomeRows {
      * 为空时降级为本周趋势 (`/3/trending/all/week`)，保证每日动态更新。
      *
      * 只留有 `backdrop_path` 的条目（优先同时有 `overview`），标题去重。
+     *
+     * **失败时返回空表，不回退上一次的缓存**——与 [TmdbListFeed.list] 相反。这个差异是刻意的，
+     * 不是漏改（D-13 的第二半在此结案）：唯一调用方 `TmdbHomeContent` 手上有 `heroEntries`，
+     * 空结果不覆盖当前轮播（`if (trending.isNotEmpty())`），全挂时先保留磁盘快照，
+     * 连快照都没有才用 `heroFallback` 拿「正在热映」顶上，最后才落到错误空态。
+     * 而 `list()` 服务的是分类页、各展开页与首页榜单，那些地方没有这套逐字段的兜底，
+     * 所以它必须自己回退。两层各兜一次不会改变任何可见行为，只会多一条要同时维护的路径。
      */
     suspend fun trending(limit: Int = 8, force: Boolean = false): List<TmdbMeta> {
         val regionKey = TmdbRegionParams.current().name

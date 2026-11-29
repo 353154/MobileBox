@@ -202,7 +202,12 @@ val archRules = listOf(
     // 锚定 `hasBuiltInDefault =`：定义处的参数声明不含等号，不会误报。
     ArchitectureRule("kt", Regex("""hasBuiltInDefault\s*="""),
         "TMDB Key 弹窗统一经 TmdbKeyDialogs 装配（R22）",
-        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/main/TmdbKeyDialogs.kt")
+        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/main/TmdbKeyDialogs.kt"),
+    // B59：17sp + Bold 的标题曾在 11 处手写（首页三行、分类页、展开页、搜索结果、错误空态）。
+    // 锚定 `fontSize = 17.sp` 这个唯一数值；`lineHeight = 17.sp` 是正文行高，不在管辖内。
+    ArchitectureRule("kt", Regex("""fontSize\s*=\s*17\.sp"""),
+        "17sp 标题统一走 AppTypography.title()，不手写字号与字重（R23）",
+        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/theme/Typography.kt")
 )
 
 val verifyArchitecture by tasks.registering {

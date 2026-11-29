@@ -39,6 +39,7 @@ import com.damon.mobilebox.data.tvbox.SearchHit
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.posterParallax3D
+import com.damon.mobilebox.ui.theme.AppTypography
 import com.damon.mobilebox.ui.theme.MotionTokens
 
 /**
@@ -80,9 +81,8 @@ internal fun SearchResultRows(
             ) {
                 Text(
                     text = siteName,
+                    style = AppTypography.title(),
                     color = scheme.onBackground,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)

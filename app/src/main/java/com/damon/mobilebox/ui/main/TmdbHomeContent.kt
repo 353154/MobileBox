@@ -122,6 +122,7 @@ import com.damon.mobilebox.ui.components.StandardPullToRefreshBox
 import com.damon.mobilebox.ui.components.bouncyClickable
 import com.damon.mobilebox.ui.components.homeTextColors
 import com.damon.mobilebox.ui.components.posterParallax3D
+import com.damon.mobilebox.ui.theme.AppTypography
 import com.damon.mobilebox.ui.theme.MotionTokens
 import com.damon.mobilebox.ui.theme.PosterFallbackColor
 import com.damon.mobilebox.ui.theme.PosterTextColors
@@ -883,9 +884,8 @@ private fun HomeRowSection(
             Text(
                 text = row.title,
                 // 跟着整屏遮罩走：首屏压在模糊图上用白字，滚到白底上变近黑，不会白底白字。
-                color = colors.primary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
+                style = AppTypography.title(),
+                color = colors.primary
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -1004,9 +1004,8 @@ private fun WeeklyTrendRowSection(
         ) {
             Text(
                 text = "本周趋势",
-                color = colors.primary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
+                style = AppTypography.title(),
+                color = colors.primary
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -1278,9 +1277,8 @@ private fun PopularPeopleRowSection(
         ) {
             Text(
                 text = "热门人物",
-                color = colors.primary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
+                style = AppTypography.title(),
+                color = colors.primary
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -1407,9 +1405,8 @@ private fun GenreBrowseRowSection(
     Column(Modifier.fillMaxWidth().padding(top = 26.dp)) {
         Text(
             text = "分类浏览",
+            style = AppTypography.title(),
             color = colors.primary,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 20.dp, end = 16.dp, bottom = 12.dp)
         )
         LazyRow(
@@ -1828,9 +1825,8 @@ private fun HomeEmptyState(
                     isInvalid -> "TMDB 密钥已失效"
                     else -> "TMDB 网络连接不可用"
                 },
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
+                style = AppTypography.title(),
+                color = Color.White
             )
             Spacer(Modifier.height(8.dp))
             Text(

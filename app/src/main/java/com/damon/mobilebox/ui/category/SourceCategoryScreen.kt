@@ -64,6 +64,7 @@ import com.damon.mobilebox.ui.components.StandardPullToRefreshBox
 import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.components.posterParallax3D
 import com.damon.mobilebox.core.model.VideoDetailData
+import com.damon.mobilebox.ui.theme.AppTypography
 import com.damon.mobilebox.ui.theme.MotionTokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -330,9 +331,8 @@ private fun CategoryRowSection(
         Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
             Text(
                 text = category.typeName,
+                style = AppTypography.title(),
                 color = scheme.onBackground,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
             )
             if (row == null) {
@@ -458,9 +458,8 @@ private fun SiteSwitcherSheet(
         ) {
             Text(
                 text = "切换数据源",
+                style = AppTypography.title(),
                 color = scheme.onSurface,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp)
             )
             Text(

@@ -69,6 +69,7 @@ import com.damon.mobilebox.data.tmdb.TmdbSortOption
 import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.posterParallax3D
+import com.damon.mobilebox.ui.theme.AppTypography
 import com.damon.mobilebox.ui.theme.MotionTokens
 
 private enum class PersonRoleFilter(val label: String, val roleKeyword: String?) {
@@ -265,9 +266,8 @@ fun TmdbSectionScreen(
             ) {
                 Text(
                     text = sectionTitle,
+                    style = AppTypography.title(),
                     color = scheme.onBackground,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier

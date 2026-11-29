@@ -502,7 +502,8 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B55 | `a14c296` | 手写的按压缩放 14 处收成 `rememberPressScale`，新增 R20 闸门（净 −37 行） |
 | B56 | `fce069d` | 播放器数据源两份完全相同的配置收成一份，新增 R21 |
 | B57 | `343dae8` | 设置类分组卡的外观收成 `SectionCard`（7 处 → 1 处定义） |
-| B58 | 本批 | TMDB Key 弹窗三处装配收成 `TmdbKeyDialogs`，删掉纯转发的 `hasBuiltInKey`；新增 R22 |
+| B58 | `fed6ec1` | TMDB Key 弹窗三处装配收成 `TmdbKeyDialogs`，删掉纯转发的 `hasBuiltInKey`；新增 R22 |
+| B59 | 本批 | 17sp Bold 的标题 11 处收成 `AppTypography.title()`，新增 R23；D-13 的第二半核完定为「不改」 |
 
 ### 记账订正
 
@@ -1122,3 +1123,73 @@ R22 封住复发，锚定 `hasBuiltInDefault =`——定义处的参数声明是
 文案「留空保存则自动回退使用应用内置的默认 Key」与内置 Key 判定一致——这行文案读的就是
 `TmdbConfig.hasDefaultToken`，也就是 `hasBuiltInKey()` 删掉后第三处调用点改读的那一个来源。
 主页与搜索页的入口共用同一份装配，界面上一处对、三处同。
+
+## B59 · 17sp 的标题收成一个排版 token
+
+D-26 是 B58 扫出来的：区块标题的 `fontSize = 17.sp` + `fontWeight = FontWeight.Bold` 重复了 8 处。
+实际去数是 **11 处**——D-26 漏了分类页的「切换数据源」弹窗标题、首页的「分类浏览」，
+以及 TMDB 网络错误空态的主标题。而这 11 处的其余属性全不一样：
+
+- 颜色：`scheme.onBackground`（分类页、展开页、搜索结果）、`HomeTextColors.primary`（首页三行）、
+  `scheme.onSurface`（切换数据源弹窗）、`Color.White`（错误空态）
+- 水平内边距：`start = 20.dp, end = 20.dp` 与 `start = 20.dp, end = 16.dp`
+- 下方间距：`bottom = 12.dp` 与 `bottom = 4.dp`
+- 右侧「更多」箭头：首页三行有，搜索结果没有
+- `maxLines` / `overflow`：只有搜索结果与展开页设了
+
+按 D-26 当初的判断，做成 composable 要开四个参数才装得下，那就不是一个抽象了。所以收成**排版 token**，
+`ui/theme/AppTypography.kt` 的 `title()`：
+
+```kotlin
+@Composable
+fun title(): TextStyle = LocalTextStyle.current.copy(
+    fontSize = 17.sp,
+    fontWeight = FontWeight.Bold
+)
+```
+
+**为什么给的是函数而不是 `TextStyle` 常量**——这是本批唯一有风险的地方。`Text(style = 常量)` 会
+**替换** `LocalTextStyle.current`（Material3 的 `bodyLarge`），连带丢掉它的 `letterSpacing` 与
+`lineHeight`：字距变紧、行高变小。原先那两行逐参数写法等价于
+`bodyLarge.merge(TextStyle(fontSize, fontWeight))`，这两项都保留。
+`LocalTextStyle.current.copy(...)` 与原写法完全等价，观感零变化。
+
+**错误空态那一处也收了。** 它其实是整页标题而不是区块标题，本来打算留在外面；但留下就得给规则开
+文件级豁免（`allowedPrefix` 只能豁免整个文件，等于把 1496 行的 `TmdbHomeContent` 全部放开）。
+合并的只是字号与字重，概念本身没有合并——它们共享的恰好是同一个数值——所以收进来，
+名字因此取中性的 `title()` 而不是 `sectionTitle()`。
+
+R23 封住复发，锚定 `fontSize\s*=\s*17\.sp` 这个唯一数值。`lineHeight = 17.sp` 出现在三处正文
+（Hero 简介、海报占位、详情简介），那是行高不是字号，不会被误伤。探针验证报出
+`ProbeTypography.kt:6 … fontSize = 17.sp`，删掉探针后 20 条规则全绿。
+
+验证：`verifyArchitecture` 20 条通过；159 个 JVM 用例全绿（本批不动逻辑，没有新增用例）；
+`:app:assembleDebug` 通过。真机装新包后看过三处——首页「正在热映」、搜索页「人物 / 电影 / 电视剧」、
+采集源分类页「电影 / 动漫 / 纪录片」——字距与行高与改前一致，没有哪一处变紧或变矮。
+
+行数：代码部分 **+67 / −27**。其中 34 行是新文件（注释占大半）、6 行是 R23 规则、7 行是 D-13 的判据注释；
+11 处迁移本身是每处少两行、多一行，净 −11。和 B58 一样，这批的收益不是行数，
+而是「一个数值只写一次」加一条能拦住复发的规则。
+
+## D-13 的第二半 · 核完定为「不改」
+
+D-13 剩下的一半是：`trending` 请求全失败时返回空表，与 `list()` 的「失败回退上一次缓存」口径相反。
+装机条件解除后去核，结论是**这一半不该改**：
+
+唯一调用方 `TmdbHomeContent` 早就有一整套逐字段兜底——空结果不覆盖当前轮播
+（`if (trending.isNotEmpty())`），全挂时保留磁盘快照，连快照都没有才用 `heroFallback` 拿
+「正在热映」顶上，最后才落到错误空态。也就是「不拿空结果冲掉好画面」这件事，**上层已经做完了**。
+而 `list()` 服务的是分类页、各展开页与首页榜单，那些地方没有这套兜底，所以它必须自己回退。
+
+在仓库层再回退一次不会改变任何可见行为，只会多一条要同时维护的路径——两份「上一次」的语义
+并不相同（上层看的是当前内存里的值，缓存看的是上次同地区的结果），将来两处演化出差异时，
+排查成本远高于它省下的那几行。判据写进了 `TmdbHomeRows.trending` 的 KDoc，免得下一轮又有人
+把它当「不一致」来顺手统一。
+
+真机也试过一次：用假代理（`settings put global http_proxy 127.0.0.1:9`）让请求走向一个必然失败的端口，
+下拉刷新后轮播与横滑行都保持原样，页面没有变空，也没有退回错误态；代理随后恢复为 `:0`。
+
+**但这一条只当旁证，不作为依据。** 日志里既没有出现连接失败，也没有出现 `MB-TMDB` 的
+`trending(...) -> N items` 成功日志，因此无法确认 OkHttp 真的采纳了系统代理——请求也可能照常成功了。
+结论的依据是上面的代码路径（调用方逐字段兜底），不是这次观察。要真正验证这条，得有一根 USB 线
+把 adb 从 WiFi 上摘下来，才能安全地关掉 WiFi 断网；当前只有无线一条通道，断网即失联。
