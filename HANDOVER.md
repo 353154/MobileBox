@@ -1,9 +1,10 @@
 # MobileBox 交接与开发维护文档
 
-> **文档版本**：v3.44（11-09 19:53 用户确认**当前已提交代码全部验收通过**；15:30 批「UI 轻量化 / 零配置安全隔离 / CI」关闭并勾 ROADMAP。P2 批次1 已于 19:41 验收；**批次2 弹幕/浮窗、批次3 DLNA/双核仍未开工**）
-> **更新时间**：2026-11-09 19:53
-> **分支**：`main` ｜ **远端**：`https://github.com/353154/MobileBox.git`（私有仓库 Private）
-> **当前规模**：64 个 Kotlin 文件，约 21k 行
+> **文档版本**：v3.45（11-29 架构治理轮收尾：40 个批次 B1–B40 在 `worktree-arch-governance` 分支完成，**尚未合入 `main`、尚未推送**。11-09 19:53 那轮「已提交代码全部验收通过」的结论仍只覆盖 `main` 上的代码；P2 批次2 弹幕/浮窗、批次3 DLNA/双核仍未开工。本轮变化见**第十三章**）
+> **更新时间**：2026-11-29
+> **分支**：`worktree-arch-governance`（隔离 worktree `~/Documents/MobileBox/.claude/worktrees/arch-governance`）｜ **远端**：`https://github.com/353154/MobileBox.git`（私有仓库 Private）
+> **当前规模**：97 个 Kotlin 主源码文件（约 29.3k 行）；17 个 JVM 测试类 + 4 个仪器化测试类
+> **本轮验证绿线**：127 个 JVM 用例、21 个真机仪器化用例、13 条架构规则（`verifyArchitecture`）、Debug 与 Release Kotlin 编译全通过
 > **安全声明**：GitHub 远端仓库代码纯净无任何内置配置/私有Token，凭据仅在本地 `local.properties` 自用注入或在 App 内由用户自行配置。
 > **真机验证**：`CPH2723`（Android 17 / arm64-v8a，设备号 `3B1F67EA9BBUHK76`）
 
@@ -15,6 +16,9 @@
 > 3. **你打算做什么、不动什么**——让用户有机会纠正方向，再开工。
 >
 > 汇报完等用户确认再动手。不要读完文档直接开干。
+
+> **【2026-11-29 架构治理轮 · 先读这条再读第二章】**
+> 11-28~11-29 在隔离 worktree 上做了一轮架构治理（B1–B40，40 个独立提交），**大量文件位置变了、几个大文件被拆开、若干死代码被删**。本文件第二～十二章记的是治理**之前**的形态与踩坑经验，经验仍然有效，但**路径与文件职责要以第十三章和 [`engineering/ARCHITECTURE.md`](engineering/ARCHITECTURE.md) 为准**。判断「某个类现在在哪」，先看第十三章的目录变化表，不要按第二章的旧路径去找。
 
 **第四章（详情页）与第五章（转场/3D 定案）是踩坑最多的部分，动这两块之前必须先读完**，里面每一条负面清单都是真实回归过的。
 
@@ -46,7 +50,7 @@
 | `ui/components/ParallaxEffect.kt` | 陀螺仪角度（相对握持基线）+ 应用级常驻监听 | 见 7.3 |
 | `ui/components/PosterTone.kt` | 海报明暗采样，决定叠在海报上的字色 | 见第六章 |
 | `ui/detail/MovieDetailScreen.kt` | **详情页（A/B 层级 + 整屏遮罩 + 交错入场 + 原地播放状态机 + 播放源自动接力）** | 全项目最敏感的文件，改之前读第四章与 10.4 / 10.5 |
-| `ui/search/SearchScreen.kt` | 全站搜索页（搜索框 + 2 列结果网格） | **刻意不自动聚焦**，原因见 8.4 |
+| `ui/search/SearchScreen.kt` | 全站搜索页（页面本体，治理轮拆成 11 个文件后只剩 512 行） | **刻意不自动聚焦**，原因见 8.4；输入框 / 结果卡 / 空态 / 骨架等已按职责拆出，见第十三章 |
 | `ui/components/StandardPullToRefreshBox.kt` | 自研下拉刷新（内容跟手位移） | 不要换成 M3 `PullToRefreshBox` |
 | `ui/components/ImageUrlCompat.kt` | 图片 URL 降级 + 失败重试 | 采集站 CDN 只支持 http |
 | `ui/components/LiveStreamPreview.kt` | 直播静音预拉流 + 实时模糊 | TextureView（SurfaceView 无法被 Compose 模糊） |
@@ -61,7 +65,7 @@
 | `data/tvbox/TvBoxParser.kt` | 订阅 JSON / M3U / XMLTV 解析 | EPG 三种格式都在这里 |
 | `data/tvbox/TvBoxRepository.kt` | **唯一数据源**（列表/详情/EPG/全站搜索/选中站点） | `cacheInitialized` 保证 `initFromCache` 幂等，见 7.2；首启自动订阅见 8.5 |
 | `data/watch/WatchStore.kt` | 追剧收藏 / 播放历史（**独立** `watch_prefs` DataStore + 共享 StateFlow） | 见 8.6；不要复用订阅或主题的 DataStore；`importBackup()` 是 WebDAV 合并的唯一写入口 |
-| `data/watch/PlaybackSettings.kt` | 播放行为开关（画中画 / 后台播放，**独立** `playback_prefs` + `StateFlow` + 同步快照） | 见 8.10；MainActivity 前后台状态也走这里 |
+| `data/settings/PlaybackSettings.kt` | 播放行为开关（画中画 / 后台播放，**独立** `playback_prefs` + `StateFlow` + 同步快照） | 见 8.10；MainActivity 前后台状态也走这里。**治理轮从 `data/watch` 移到 `data/settings`**（偏好类归一处），见第十三章 |
 | `data/watch/WebDavConfig.kt` · `WebDavSync.kt` | WebDAV 配置（`webdav_prefs`）与同步内核（GET/PUT/MKCOL + Basic Auth + 并集合并） | 见 8.13；应用密码明文存本机 |
 | `ui/components/StandardDialog.kt` | **全应用唯一弹窗容器**（`surface` + 6dp tonalElevation + 20dp 圆角） | 新增弹窗必须走 `StandardDialog` / `StandardDialogSurface`，别再写裸 `AlertDialog`，见 8.14 |
 | `ui/components/WebDavSyncDialog.kt` | 云端同步弹窗（未配置展开表单 / 已配置只显摘要卡 + 三个同步动作） | 见 8.13 |
@@ -1422,3 +1426,99 @@ cd /Users/damon/Documents/MobileBox && ./gradlew assembleDebug
 - Step 3.4 画质增强（Anime4K/FSR，渲染链路大改，风险最高）→ 排在 P2 之后。
 - Step 4.1 Spider 调度 / 4.2 去广告 + TMDB 刮削 / 4.3 离线下载：均卡在外部前置（爬虫执行环境、TMDB key 与广告样本、WorkManager），排在 3.x 之后。
 - **Step 4.2 拆开看**：TMDB 刮削部分已完成并**2026-11-08 02:45 验收通过**（见 8.16 / 8.26~8.33，本轮提交）；同一 Step 里的**去广告切片尚未开始**，仍缺广告样本。
+
+---
+
+## 十三、架构治理轮（2026-11-28 ~ 11-29 · B1–B40 · 分支 `worktree-arch-governance`）
+
+> 本章是**当前代码形态**的说明。第二～十二章记的是治理之前的形态与踩坑经验——经验仍然有效，路径与文件职责以本章和 [`engineering/ARCHITECTURE.md`](engineering/ARCHITECTURE.md) 为准。
+> 批次细节在 [`engineering/PROGRESS.md`](engineering/PROGRESS.md)，构建闸门在 [`engineering/RULES.md`](engineering/RULES.md)，待办与卡点在 [`engineering/TASKS.md`](engineering/TASKS.md)。
+
+### 13.1 范围与三道闸门
+
+41 个提交（B1–B40，外加一个 T-1 补充），基线 `main@6892f98`。`git diff --stat main..HEAD`：134 个文件、+9759 / −6735。**只在本地分支，未推 origin、未合入 `main`。**
+
+判断一批该不该做的性质：单一事实来源、规范实现（同一个概念只留一份实现）、深模块、高内聚低耦合、改动局部化、删除优先于累积、架构可强制。
+每批的硬要求是**闭环**：迁完调用方就删旧实现，不许只立新抽象不迁调用方。明确拒绝的方向：为减少行数牺牲可读性、无价值的目录搬迁、为形式统一合并语义不同的概念。
+
+| 闸门 | 内容 | 触发点 |
+| :--- | :--- | :--- |
+| `verifyArchitecture` | 13 条文本规则（R1–R5、R8、R10、R12–R16） | 挂在 `preBuild`，任何构建前必跑；CI 里单列一步 |
+| `allWarningsAsErrors = true` | 零告警变成编译期硬要求（`b1f35f9` 先把告警清零） | Debug / Release / 单测三个 Kotlin 编译任务 |
+| 测试网 | 127 个 JVM 用例（17 类）+ 21 个真机仪器化用例（4 类） | 本地每次改动；CI 跑 JVM 部分 |
+
+### 13.2 找类先看这张表
+
+治理轮里位置或归属变过的：
+
+| 现在在哪 | 原来在哪 | 为什么 |
+| :--- | :--- | :--- |
+| `ui/navigation/Routes.kt` + `NavArgs.kt` | `AppNavigation.kt` 里的内联拼接与读取 | 路由字符串要单一来源，编码与读取分文件（13.4 第一条） |
+| `core/format/DateParse.kt` · `TimeFormat.kt` | 散在 EPG、历史、播放器各页 | 时间契约只有一份，可 JVM 测 |
+| `core/text/TitleNormalizer.kt` | TMDB 包内私有 | 片名归一是内容规则，与 TMDB 无关 |
+| `core/model/VideoDetailData.kt` | `ui/player/PlayerModels.kt` | 数据层与播放器共用，不能挂在 UI 包下（R12） |
+| `data/source/DetailEnrichment.kt` · `TmdbSourceFinder.kt` | TMDB 包内 | TMDB 不该认识采集源；跨包编排放 `data/source` |
+| `data/settings/PlaybackSettings.kt` · `TmdbRegionFilter.kt` | `data/watch/` | 偏好类归一处 |
+| `ui/detail/DetailHeroChoreography.kt` · `DetailPlaybackRules.kt` | `MovieDetailScreen.kt` 内 | 首屏表现编排 / 可判定的播放规则各成一块 |
+| `ui/player/LiveRouteGuard.kt` | `MobileVideoPlayer.kt` 内 | 直播切线判定是纯函数，可测 |
+| `ui/settings/SettingsScreen.kt` | `AnimatedMainScreen.kt` 内 | 主页壳只该管 Pager 与底栏 |
+| `ui/search/` 11 个文件 | `SearchScreen.kt` 单文件 1806 行 | 拆后页面本体 512 行 |
+| `data/tmdb/` 12 个文件 | `TmdbRepository.kt` 单文件 1737 行 | 拆后只剩门面 203 行，35 处调用点一行未改 |
+| `data/tvbox/CategoryRowCache.kt` | `TvBoxRepository` 内 | 分类行快照是独立的一层缓存 |
+| `ui/theme/PosterInk.kt` · `SemanticColors.kt` | 各页内联色值 | 同语义同数值的颜色只能有一个定义 |
+| `ui/components/BouncyClickable.kt` | `ItemAnimationCompat.kt` | 改名为它实际做的事 |
+
+### 13.3 被删掉的东西（别凭旧文档去找）
+
+- **整套遗留 View 体系**：`MainActivity` 的 `activity_main.xml`、`VodFragment` / `LiveFragment` / `SearchFragment` / `MineFragment` 与四个 `fragment_*.xml`、`nav_graph.xml`、`bottom_nav_menu.xml`、`bottom_nav_color_selector.xml`、四个 `ic_nav_*.xml`。
+- **两个零调用方的分类页**：`ui/category/CategoryScreen.kt`、`TmdbCategoryScreen.kt` 与 `CategoryVariant` 开关。当前唯一在线分类是搜索页里的 `SourceCategoryScreen`。
+- `core/device/DeviceProfileProvider.kt`、订阅解析里无人读取的规则模型、`HeroBlurBackdrop` 占位函数，以及若干无读取的参数。
+- ⚠️ `res/drawable-nodpi/poster_placeholder_a.webp` / `_b.webp` 也在 `6edefec` 里被删了，见 13.7。
+
+### 13.4 本轮定下的新硬约定
+
+1. **路由编码只走 `Routes.encode`，解码交给框架一次**。实测契约（`RouteDecodingInstrumentedTest` 钉死）：查询值与路径段**都只做 percent-decode，`+` 不会被还原成空格**。所以空格必须编成 `%20`，`Routes` 不提供 `decode`，读取侧一律 `NavArgs.fromArguments(entry.arguments)` 直读 Bundle。**不要**再反解 `NavBackStackEntry.route`。
+2. **`NavDestination.matchDeepLink(NavDeepLinkRequest)` 对 scheme-less 路由返回 null**，测试里必须用 `matchDeepLink(String)` 重载；`navArgument()` 返回的是 `NamedNavArgument` 不是 `NavArgument`。
+3. **跑仪器化测试前先杀掉 mobile-mcp 的 `app_process`**，否则 UiAutomation 已被占用，报 `UiAutomationService ... already registered!`。屏幕必须亮着（熄灭时无障碍树整棵为空），并且**不能假设启动就在外壳**——应用会恢复上次所在页面，冒烟用例因此先 `wakeUp()` 再连按 BACK 退回。
+4. **`android.injected.androidTest.leaveApksInstalledAfterRun=true` 不许去掉**。AGP 默认在 `connectedAndroidTest` 结束时卸载 app 与 test 两个 APK，卸载会连 `/data/data` 一起删——真机上就是订阅、观看历史、追剧全部归零。
+5. **改匹配逻辑或 TMDB 数据结构必须升 `STRATEGY_VERSION`**，否则旧磁盘缓存会被当新结果复用。
+
+### 13.5 验证现状
+
+- 一条命令：`./gradlew :app:verifyArchitecture :app:testDebugUnitTest :app:assembleDebug`。
+- 绿线（本轮收尾实测）：127 JVM / 21 仪器化 / 13 条规则 / Debug 与 Release Kotlin 编译，全部通过，工作树干净。
+- CI（`.github/workflows/build.yml`）已改成跑架构检查 + JVM 单测 + release 构建，但**一次都没跑过**——分支没推。见 T-2。
+- 真机验过的：B24/B25 的 UI 路径、D-1 的清订阅全流程（备份 → 清空 → 观察三种空态 → 原样恢复，sha256 一致）、B27 的仪器化测试网、B34/B36 的路由与外壳用例。**A-3 的六处拆分没有新增真机冒烟**（用户明确「a3 不用测试」），靠 JVM 用例 + 编译 + 架构规则兜底。
+
+### 13.6 剩余项与卡点
+
+| 编号 | 卡在哪 |
+| :--- | :--- |
+| T-2 | 远程 CI 没跑过，需要先把 `worktree-arch-governance` 推到 origin |
+| D-2 | 正负匹配缓存 / 首页快照 / 分类行 / EPG / 图片五套生命周期合并，先要证明键与失效条件同义，否则会改坏离线首帧 |
+| D-6 | 同 ID 不同站点这一路仍未单独验 |
+| D-7 | 详情初值来源优先级与样片回退语义，属产品决策 |
+| D-9 | 去掉已无注入点的 Hilt/KSP，属技术栈决策 |
+| D-10 | `guessType` 的集数推断，缺真实订阅样本 |
+| D-13 | `trending` 缓存键不含 `limit`，且全失败时丢旧缓存（与 `list()` 口径相反） |
+| D-14 | `TmdbListFeed.rowCache` 无淘汰，注释「最多四个键」已过期 |
+| D-15 | `TmdbCache` 磁盘键不含语言；现在 `LANGUAGE` 是常量所以无影响 |
+| D-16 | `searchPeople` 的 role 映射缺 `"Production"` 分支，搜索页与人物页显示不一致 |
+| T-3 | 换 AST / Lint 规则，只在文本规则出现误报时才做 |
+| D-3 余项 | TMDB 双线路切换要人为打挂主线路才能观测 |
+| B25 原始观察 | 「人物页 → 详情页 → BACK 无反应」仍未归因；`B35` 修的是可证明的 `morphBusy` 吞键路径，不假装复现了原始现象 |
+
+### 13.7 一处与既有用户指示不一致的删除（待确认）
+
+`8.25` 记着「`poster_placeholder_a/b.webp` 没有代码引用……**用户 10:13 确认保留，不清理**」。但 `6edefec`（B1 删遗留 View 体系）把这两张图一起删了——按「删除优先于累积」处理了未引用资源，**没有先确认这条既有指示**。
+
+影响：无。`PosterPlaceholder` 用的是渐变骨架，从不引用这两张图，删后构建与真机都正常。
+若要恢复：`git checkout main -- app/src/main/res/drawable-nodpi/`。
+
+### 13.8 合入与推送
+
+- 业务代码与台账都已提交在 `worktree-arch-governance`；`CHANGELOG.md` / `docs/` / `.workbuddy/` 按 `.gitignore` 只在本地，不入库。
+- `local.properties`（`TMDB_TOKEN`、`DEFAULT_SUB_URL`）始终未入库，台账里不写凭据与订阅链接。
+- 合入 `main` 与推送 origin 是 40 个提交的一次性动作，**等用户明确同意再做**；推之前先把 T-2 的 CI 跑通。
+- **与第十一章第 4 条的偏差，需知悉**：那条规定「只有用户说验证通过才 commit」，本轮按用户明确指令「在隔离 worktree 中执行，每批有效改进独立 commit」执行，因此 41 个提交都没有逐批等人验收，验收被推后到整轮结束。这正是本轮把「构建闸门 + 测试网」摆在前面、并且只在本分支提交不推 origin 的原因。
+
