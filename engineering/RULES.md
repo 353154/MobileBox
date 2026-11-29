@@ -21,6 +21,7 @@
 | R19 | 条目唯一键只在 `TmdbMeta.keyOf` 定义 | 全仓出现内联的 `"${x.mediaType}:${x.tmdbId}"`。这个字符串原先手写在 21 处：列表去重、`LazyColumn` 的 item key、共享元素转场 seed、缓存与内存索引的 key | B52 |
 | R20 | 按压反馈统一走 `rememberPressScale` | `ui/` 下出现 `targetValue = if (…Pressed…) MotionTokens.PressScale` 的手写缩放。原先 14 处各写一遍（两档弹簧、三种启用条件），定义文件 `ui/components/PressScale.kt` 自身豁免。一次性弹跳（放大到 1.25 再回落）用的是别的数值，不在管辖内 | B55 |
 | R21 | 播放器数据源只有一份配置 | `DefaultHttpDataSource.Factory()` 只允许出现在 `ui/components/PlayerDataSources.kt`。移动端 UA、跨协议重定向、20s/25s 超时原先在直播预览与播放器里各写一遍，一字不差；一处漏改的症状是「预览能播、点进去播不了」。别的 HTTP 客户端（OkHttp 等）不受这条管辖 | B56 |
+| R22 | TMDB Key 弹窗只有一处装配 | `hasBuiltInDefault =` 只允许出现在 `ui/main/TmdbKeyDialogs.kt`。配置弹窗与使用说明弹窗原先在主页、搜索页、设置页各装配一遍（读 prefs、判断内置 Key、保存关窗、接「打开说明」四件事一起写），其中一处读的是纯转发的 `TmdbRepository.hasBuiltInKey()`。锚定的是装配处的赋值，定义处的参数声明不含等号，不会误报 | B58 |
 
 新增规则须先迁移全部现存违规用法，并能用真实调用及反例验证。尚未迁移的候选项见 [TASKS.md](TASKS.md)，不当成现行规则。
 

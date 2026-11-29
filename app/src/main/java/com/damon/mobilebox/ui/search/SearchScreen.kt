@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import com.damon.mobilebox.ui.main.TmdbKeyDialogs
 import com.damon.mobilebox.data.search.SearchHistoryStore
 import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.data.tmdb.TmdbConfig
@@ -34,8 +35,6 @@ import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.data.tvbox.SearchHit
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.ui.category.SourceCategoryScreen
-import com.damon.mobilebox.ui.main.TmdbApiKeyConfigDialog
-import com.damon.mobilebox.ui.main.TmdbKeyGuideDialog
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -489,24 +488,16 @@ fun SearchScreen(
             )
         }
 
-        if (showTmdbKeyConfigDialog) {
-            TmdbApiKeyConfigDialog(
-                initialKey = playPrefs.customTmdbKey,
-                hasBuiltInDefault = TmdbConfig.hasDefaultToken,
-                onDismiss = { showTmdbKeyConfigDialog = false },
-                onOpenGuide = { showTmdbKeyGuideDialog = true },
-                onSave = { newKey: String ->
-                    PlaybackSettings.setCustomTmdbKey(newKey)
-                    showTmdbKeyConfigDialog = false
-                    onShowToast(if (newKey.isBlank()) "已清除自定义 Key" else "已保存 TMDB Key")
-                }
-            )
-        }
-
-        if (showTmdbKeyGuideDialog) {
-            TmdbKeyGuideDialog(
-                onDismiss = { showTmdbKeyGuideDialog = false }
-            )
-        }
+        TmdbKeyDialogs(
+            configVisible = showTmdbKeyConfigDialog,
+            onDismissConfig = { showTmdbKeyConfigDialog = false },
+            guideVisible = showTmdbKeyGuideDialog,
+            onDismissGuide = { showTmdbKeyGuideDialog = false },
+            onOpenGuide = { showTmdbKeyGuideDialog = true },
+            onSaved = { newKey ->
+                onShowToast(if (newKey.isBlank()) "已清除自定义 Key" else "已保存 TMDB Key")
+            }
+        )
     }
 }
+

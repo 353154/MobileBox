@@ -3,9 +3,9 @@ package com.damon.mobilebox.ui.settings
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import com.damon.mobilebox.data.tmdb.TmdbConfig
+import com.damon.mobilebox.ui.main.TmdbKeyDialogs
 import com.damon.mobilebox.ui.components.rememberPressScale
-import com.damon.mobilebox.ui.main.TmdbApiKeyConfigDialog
-import com.damon.mobilebox.ui.main.TmdbKeyGuideDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -165,7 +165,7 @@ fun ModernSettingsScreen(
                     )
 
                     val customTmdbKey = playPrefs.customTmdbKey
-                    val hasBuiltInKey = remember { com.damon.mobilebox.data.tmdb.TmdbRepository.hasBuiltInKey() }
+                    val hasBuiltInKey = remember { TmdbConfig.hasDefaultToken }
                     val maskedCustomKey = remember(customTmdbKey) {
                         val trimmed = customTmdbKey.trim()
                         when {
@@ -702,26 +702,14 @@ fun ModernSettingsScreen(
         }
     }
 
-    // TMDB API Key 自定义配置对话框（优先使用用户填入的 Key，未填时回退到编译期默认 Key）
-    if (showTmdbKeyDialog) {
-        TmdbApiKeyConfigDialog(
-            initialKey = playPrefs.customTmdbKey,
-            hasBuiltInDefault = com.damon.mobilebox.data.tmdb.TmdbRepository.hasBuiltInKey(),
-            onDismiss = { showTmdbKeyDialog = false },
-            onOpenGuide = { showTmdbKeyGuideDialog = true },
-            onSave = { newKey ->
-                PlaybackSettings.setCustomTmdbKey(newKey)
-                showTmdbKeyDialog = false
-            }
-        )
-    }
-
-    // 为什么要配置 TMDB Key & 如何获取 Key 说明与官网跳转弹窗
-    if (showTmdbKeyGuideDialog) {
-        TmdbKeyGuideDialog(
-            onDismiss = { showTmdbKeyGuideDialog = false }
-        )
-    }
+    // TMDB API Key 配置弹窗与使用说明弹窗（装配见 TmdbKeyDialogs）
+    TmdbKeyDialogs(
+        configVisible = showTmdbKeyDialog,
+        onDismissConfig = { showTmdbKeyDialog = false },
+        guideVisible = showTmdbKeyGuideDialog,
+        onDismissGuide = { showTmdbKeyGuideDialog = false },
+        onOpenGuide = { showTmdbKeyGuideDialog = true }
+    )
 }
 
 /**
@@ -947,5 +935,6 @@ fun AboutAppDialog(onDismiss: () -> Unit) {
         }
     }
 }
+
 
 

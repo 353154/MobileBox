@@ -196,7 +196,13 @@ val archRules = listOf(
     // 一字不差。一处漏改的症状是「预览能播、点进去播不了」，最难归因。
     ArchitectureRule("kt", Regex("""DefaultHttpDataSource\.Factory\(\)"""),
         "播放器数据源统一走 ui/components/PlayerDataSources.kt（R21）",
-        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/components/PlayerDataSources.kt")
+        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/components/PlayerDataSources.kt"),
+    // B58：TMDB Key 的两个弹窗曾在主页/搜索页/设置页各装配一遍，其中一处读的是
+    // TmdbRepository.hasBuiltInKey()（纯转发），另两处读 TmdbConfig.hasDefaultToken。
+    // 锚定 `hasBuiltInDefault =`：定义处的参数声明不含等号，不会误报。
+    ArchitectureRule("kt", Regex("""hasBuiltInDefault\s*="""),
+        "TMDB Key 弹窗统一经 TmdbKeyDialogs 装配（R22）",
+        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/main/TmdbKeyDialogs.kt")
 )
 
 val verifyArchitecture by tasks.registering {

@@ -367,23 +367,13 @@ fun AnimatedMainScreen(
         )
     }
 
-    if (showTmdbKeyDialog) {
-        val playPrefs by PlaybackSettings.prefsFlow.collectAsState()
-        TmdbApiKeyConfigDialog(
-            initialKey = playPrefs.customTmdbKey,
-            hasBuiltInDefault = com.damon.mobilebox.data.tmdb.TmdbRepository.hasBuiltInKey(),
-            onDismiss = { showTmdbKeyDialog = false },
-            onOpenGuide = { showTmdbKeyGuideDialog = true },
-            onSave = { newKey ->
-                PlaybackSettings.setCustomTmdbKey(newKey)
-                showTmdbKeyDialog = false
-            }
-        )
-    }
-
-    if (showTmdbKeyGuideDialog) {
-        TmdbKeyGuideDialog(onDismiss = { showTmdbKeyGuideDialog = false })
-    }
+    TmdbKeyDialogs(
+        configVisible = showTmdbKeyDialog,
+        onDismissConfig = { showTmdbKeyDialog = false },
+        guideVisible = showTmdbKeyGuideDialog,
+        onDismissGuide = { showTmdbKeyGuideDialog = false },
+        onOpenGuide = { showTmdbKeyGuideDialog = true }
+    )
 }
 
 // -------------------------------------------------------------------------------------

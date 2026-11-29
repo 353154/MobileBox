@@ -36,9 +36,6 @@ object TmdbRepository {
         HomeCache.init(context)
     }
 
-    /** 是否存在编译期内置的默认 TMDB Key。 */
-    fun hasBuiltInKey(): Boolean = TmdbConfig.hasDefaultToken
-
     /** 当用户在设置中修改或清空自定义 TMDB Key 时，立即重置失效标记与线路熔断冷却。 */
     fun onApiKeyChanged() {
         TmdbConfig.clearInvalid()
