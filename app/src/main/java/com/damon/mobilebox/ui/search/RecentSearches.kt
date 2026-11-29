@@ -3,12 +3,8 @@
 // 换掉它不影响搜索流程本身的编排。
 package com.damon.mobilebox.ui.search
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -34,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.damon.mobilebox.ui.components.rememberPressScale
 import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.theme.MotionTokens
 
@@ -76,11 +73,7 @@ internal fun RecentSearches(
         ) {
             words.forEach { word ->
                 val chipInteraction = remember { MutableInteractionSource() }
-                val chipPressed by chipInteraction.collectIsPressedAsState()
-                val chipScale by animateFloatAsState(
-                    targetValue = if (chipPressed) MotionTokens.PressScale else 1f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-                )
+                val chipScale = rememberPressScale(chipInteraction, soft = true)
                 InputChip(
                     selected = false,
                     onClick = {
@@ -102,11 +95,7 @@ internal fun RecentSearches(
                     },
                     trailingIcon = {
                         val closeInteraction = remember { MutableInteractionSource() }
-                        val closePressed by closeInteraction.collectIsPressedAsState()
-                        val closeScale by animateFloatAsState(
-                            targetValue = if (closePressed) MotionTokens.PressScale else 1f,
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-                        )
+                        val closeScale = rememberPressScale(closeInteraction, soft = true)
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "删除「$word」",
@@ -132,3 +121,4 @@ internal fun RecentSearches(
         }
     }
 }
+

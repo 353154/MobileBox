@@ -4,12 +4,10 @@ package com.damon.mobilebox.ui.search
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -30,6 +28,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.damon.mobilebox.ui.components.rememberPressScale
 import com.damon.mobilebox.ui.theme.MotionTokens
 import com.damon.mobilebox.ui.theme.MutedInkColor
 
@@ -94,11 +93,7 @@ private fun SearchModePill(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
     )
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-    )
+    val scale = rememberPressScale(interactionSource, soft = true)
 
     Box(
         modifier = Modifier
@@ -126,3 +121,4 @@ private fun SearchModePill(
         )
     }
 }
+

@@ -3,9 +3,7 @@ package com.damon.mobilebox.ui.settings
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import com.damon.mobilebox.ui.components.rememberPressScale
 import com.damon.mobilebox.ui.main.TmdbApiKeyConfigDialog
 import com.damon.mobilebox.ui.main.TmdbKeyGuideDialog
 import androidx.compose.foundation.layout.*
@@ -17,7 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -800,11 +797,7 @@ fun SettingRowItem(
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-    )
+    val scale = rememberPressScale(interactionSource, soft = true)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -984,4 +977,5 @@ fun AboutAppDialog(onDismiss: () -> Unit) {
         }
     }
 }
+
 

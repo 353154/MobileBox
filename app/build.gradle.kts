@@ -185,7 +185,13 @@ val archRules = listOf(
     // 缓存索引）。改一处格式不会带动其余二十处，症状是「命中率莫名下降、列表滚动错位」这类
     // 很难归因的问题。定义只在 TmdbMeta.keyOf 一份。
     ArchitectureRule("kt", Regex("""\$\{[^}]{0,40}\.mediaType\}:\$\{[^}]{0,40}\.tmdbId\}"""),
-        "条目唯一键只在 TmdbMeta.keyOf 定义，别处引用（R19）")
+        "条目唯一键只在 TmdbMeta.keyOf 定义，别处引用（R19）"),
+    // B55：按压反馈曾在 14 处手写（MutableInteractionSource + collectIsPressedAsState +
+    // animateFloatAsState(spring)），两档曲线、三种启用条件各写一遍。统一走 rememberPressScale。
+    // 定义文件自身要豁免——它正是那段 animateFloatAsState。
+    ArchitectureRule("kt", Regex("""targetValue\s*=\s*if\s*\([^)]*[Pp]ressed[^)]*\)\s*MotionTokens\.PressScale"""),
+        "按压反馈统一走 rememberPressScale，不手写 collectIsPressedAsState + animateFloatAsState（R20）",
+        allowedPrefix = "src/main/java/com/damon/mobilebox/ui/components/PressScale.kt")
 )
 
 val verifyArchitecture by tasks.registering {

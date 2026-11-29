@@ -498,7 +498,8 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B51 | `5326616` | ADR 0008：有过期语义的内存缓存走统一实现，同步架构文档的包内分工 |
 | B52 | `a438931` | 条目唯一键 `mediaType:tmdbId` 收成 `TmdbMeta.key`，26 处内联全部替换，新增 R19 |
 | B53 | `f2d665a` | 删除四段「注释承诺了、代码已经不这样做」的残留（净 −28 行） |
-| B54 | 本批 | TMDB 类型中文名三份映射并一份，删除 `TmdbGenreNames`；修掉「纪录 / 纪录片」的静默失配（D-21） |
+| B54 | `2f2d5f8` | TMDB 类型中文名三份映射并一份，删除 `TmdbGenreNames`；修掉「纪录 / 纪录片」的静默失配（D-21） |
+| B55 | 本批 | 手写的按压缩放 14 处收成 `rememberPressScale`，新增 R20 闸门（净 −37 行） |
 
 ### 记账订正
 
@@ -909,3 +910,82 @@ id 进来（`fromId(99)`）必须是同一个词**——这条是「三张表并
 验证：`verifyArchitecture` 16 条规则通过；159 个 JVM 用例全绿（B53 的 148 + 本批 11）；
 `:app:assembleDebug` 通过。未装机——改动只影响筛选栏文案与三处取值来源，且装机仍被
 签名不匹配挡着（待确认项记在 B41 段末）。
+
+## B55 · 手写的按压缩放收成一份
+
+对全仓做「8 行滑窗找重复块」时，`SourceCategoryScreen` 与 `GlassControlButton` 报出同一段
+`MutableInteractionSource` + `collectIsPressedAsState` + `animateFloatAsState(spring(...))`。
+顺着这条线查下去，同一个模式在 14 处、11 个文件里各写了一遍：
+
+| 文件 | 用在哪 |
+| :--- | :--- |
+| `SourceCategoryScreen` | 采集源竖版海报卡 |
+| `GlassControlButton` | 播放器大按钮 |
+| `MovieDetailScreen` | 快捷分集按钮、分集列表项 |
+| `TmdbSectionScreen` | 榜单分类瓦片 |
+| `MobileVideoPlayer` | 播放器控制 chip |
+| `ProfileScreen` | 空态 CTA、设置行胶囊 |
+| `SearchSourceSelector` | 搜索源切换卡 |
+| `SettingsScreen` | 设置页每一行 |
+| `PersonTimelineScreen` | 返回按钮、时间轴卡片 |
+| `RecentSearches` | 历史词 chip、chip 上的删除图标 |
+
+收成 `ui/components/PressScale.kt` 的 `rememberPressScale(source, enabled, soft)`，14 处全部改为
+两行：`val interactionSource = remember { MutableInteractionSource() }` 加
+`val scale = rememberPressScale(interactionSource, ...)`。
+
+两个参数的来历都不是猜的：
+
+- `enabled`：禁用态不该有按压反馈。播放器控件 chip 传自己的 `enabled`，空态 CTA 传
+  `onClick != null`——这两处原本就写着 `isPressed && enabled` / `&& onClick != null`。
+- `soft`：整行设置项与大卡片用 `StiffnessMediumLow`，小按钮用 `StiffnessMedium`。
+  这是**刻意的两档**（大块区域回弹更缓），不是不一致，所以在参数上显名，没有统一成一个值。
+
+**与 `bouncyClickable` 不合并**，KDoc 里写了原因：那个自己接管点击（`pointerInput` +
+`Animatable`），能对 20ms 的瞬时轻触也播完整段压缩回弹、并在跳转前留 85ms 让动画画出来；
+这个只读组件自己的按压状态、不接管 `onClick`，用在已经有 `onClick` 的现成组件上。
+两者都叫「按压反馈」，机制与适用面都不同。
+
+### 方法论：扫「同一模式」要以模式里的固定词为键
+
+第一遍我用 `val isPressed by interactionSource.collectIsPressedAsState()` 去 grep，找到 9 处。
+改完之后编译报错，暴露了第 10 处——那处的变量叫 `itemPressed`，正则没匹配上。
+于是换了个键：`MotionTokens.PressScale`（模式里唯一不变的常量），配 `animateFloatAsState`
+一起搜，又找出 4 处（`backPressed` / `isCardPressed` / `chipPressed` / `closePressed`）。
+
+**局部变量名会随写作者的习惯变，函数名会被换成别的等价写法，只有被写死的那个数值/常量不会。**
+找重复实现时以它为键，比以变量名或某个具体调用为键都彻底。这条对后面几轮同样适用。
+
+顺手修掉一处注释失真：`GlassControlButton` 的 KDoc 写「scale: 0.90」，而 `MotionTokens.PressScale`
+是 0.96（B53 那类「注释描述的行为已经不存在」）。
+
+明确不动的四处，语义不同：
+
+- `StandardDialog` / `StandardPullToRefreshBox` 的 `scaleX`：入场与下拉进度的缩放，不是按压。
+- `MovieDetailScreen.bounceScale` / `AnimatedMainScreen.iconBounceScale`：由状态触发的一次性弹跳
+  （放大到 1.25 再回落），不是持续跟随按压。
+- `HeroCarousel` / `ParallaxEffect` / `BingWallpaper` / `LiveStreamPreview`：视差与背景缩放。
+
+### R20：先写规则，再用探针验证它真能拦
+
+这条规则能写准，是因为「违规写法」只有一个形状：
+`targetValue = if (…Pressed…) MotionTokens.PressScale`。一次性弹跳用的是 `1.25f`，
+入场缩放用的是 `scale` 而不是 `MotionTokens.PressScale`，都不会误伤。规则只在 `ui/` 下生效，
+并豁免定义文件自己（`PressScale.kt` 里就是那段 `animateFloatAsState`）。
+
+验证方式沿用 B52 的做法：**先写规则，再造一个探针文件**，确认它能在正确的行号上报出来。
+
+```
+src/main/java/com/damon/mobilebox/ui/components/ProbePressScale.kt:5  按压反馈统一走
+rememberPressScale，不手写 collectIsPressedAsState + animateFloatAsState（R20）
+  →  targetValue = if (isPressed) MotionTokens.PressScale
+```
+
+删掉探针后规则恢复全绿。B52 那次是「先写规则、让规则去找漏网的 5 处」，
+这次是「先写规则、用一个假违规证明它不哑」——两个方向都说明**规则的价值在于它能报出什么，
+而不在于它写在文档里多好看**。
+
+验证：`verifyArchitecture` 17 条规则通过；159 个 JVM 用例全绿；`:app:assembleDebug` 通过。
+10 个改动文件 +36 / −135，加新文件 62 行，净 −37 行。未装机——缩放数值与三条弹簧曲线一字未改，
+行为不可能因此改变；但按压缩放是最容易被手指察觉的交互，等签名问题解决后应顺手过一遍手感，
+这一点记在 D-22。

@@ -1,12 +1,8 @@
 package com.damon.mobilebox.ui.category
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.damon.mobilebox.ui.components.rememberPressScale
 import com.damon.mobilebox.data.tvbox.MacCmsCategory
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.tvbox.TvBoxSite
@@ -381,15 +378,7 @@ private fun SourcePoster(entry: VideoDetailData, onClick: (VideoDetailData) -> U
     val scheme = MaterialTheme.colorScheme
     var resolvedPosterUrl by remember(entry.id, entry.posterUrl) { mutableStateOf(entry.posterUrl) }
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "sourcePosterScale"
-    )
+    val pressScale = rememberPressScale(interactionSource)
 
     Column(
         modifier = Modifier
@@ -639,3 +628,4 @@ private fun shortSiteLabel(raw: String?): String {
     }.trim()
     return cleaned.ifBlank { noBracket.ifBlank { "切换源" } }
 }
+

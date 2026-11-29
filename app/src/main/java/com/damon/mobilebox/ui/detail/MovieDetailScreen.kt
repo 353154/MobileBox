@@ -25,7 +25,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -48,6 +47,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.damon.mobilebox.ui.components.rememberPressScale
 import com.damon.mobilebox.ui.components.HapticHelper
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -2158,15 +2158,7 @@ private fun QuickEpisodeButton(
     modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) MotionTokens.PressScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "quickEpBtnScale"
-    )
+    val pressScale = rememberPressScale(interactionSource)
 
     Surface(
         onClick = onClick,
@@ -2325,15 +2317,7 @@ private fun QuickEpisodeDialog(
                 val selected = ep.episodeId == selectedId
                 val epText = formatEpisodeName(ep.name)
                 val itemInteraction = remember { MutableInteractionSource() }
-                val itemPressed by itemInteraction.collectIsPressedAsState()
-                val itemScale by animateFloatAsState(
-                    targetValue = if (itemPressed) MotionTokens.PressScale else 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "epItemScale"
-                )
+                val itemScale = rememberPressScale(itemInteraction)
 
                 Surface(
                     onClick = {
@@ -2594,3 +2578,4 @@ private enum class SourceLookup { Idle, Searching, Found, NotFound }
 
 /** 空线路兜底：routes 为空时所有 `currentRoute.episodes` 取值都靠它保持非空。 */
 private val EmptyRoute = VideoRoute(routeId = "", routeName = "", tag = "", episodes = emptyList())
+

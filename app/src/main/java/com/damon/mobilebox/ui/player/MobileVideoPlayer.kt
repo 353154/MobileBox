@@ -37,7 +37,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -52,6 +51,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.damon.mobilebox.ui.components.rememberPressScale
 import com.damon.mobilebox.core.format.TimeFormat
 import com.damon.mobilebox.core.model.VideoEpisode
 import com.damon.mobilebox.core.model.VideoRoute
@@ -2341,15 +2341,7 @@ private fun PlayerControlChip(
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) MotionTokens.PressScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "controlChipScale"
-    )
+    val pressScale = rememberPressScale(interactionSource, enabled = enabled)
 
     Surface(
         color = if (enabled) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f),
@@ -2521,3 +2513,4 @@ private fun GestureHud(
         }
     }
 }
+

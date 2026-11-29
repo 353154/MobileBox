@@ -5,17 +5,13 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +71,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import com.damon.mobilebox.ui.components.rememberPressScale
 import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tmdb.TmdbPersonProfile
 import com.damon.mobilebox.data.tmdb.TmdbPersonWork
@@ -255,15 +252,7 @@ fun PersonTimelineScreen(
 
         // 返回按钮独立悬浮，不随列表滚动；半透明白圆底 + 近黑箭头，明暗主题下都读得清。
         val backInteraction = remember { MutableInteractionSource() }
-        val backPressed by backInteraction.collectIsPressedAsState()
-        val backScale by animateFloatAsState(
-            targetValue = if (backPressed) MotionTokens.PressScale else 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMedium
-            ),
-            label = "personBackScale"
-        )
+        val backScale = rememberPressScale(backInteraction)
         Box(
             modifier = Modifier
                 .statusBarsPadding()
@@ -671,15 +660,7 @@ private fun TimelineRow(
         Spacer(modifier = Modifier.width(8.dp))
 
         val interactionSource = remember { MutableInteractionSource() }
-        val isCardPressed by interactionSource.collectIsPressedAsState()
-        val cardPressScale by animateFloatAsState(
-            targetValue = if (isCardPressed) MotionTokens.PressScale else 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMedium
-            ),
-            label = "timelineCardScale"
-        )
+        val cardPressScale = rememberPressScale(interactionSource)
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -753,3 +734,4 @@ private fun TimelineRow(
         }
     }
 }
+
