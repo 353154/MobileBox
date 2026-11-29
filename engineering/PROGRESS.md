@@ -535,3 +535,19 @@ B31 引入 `writeSeq` 想解决「setter 改了内存、收集协程把旧快照
   全仓零调用（文档仍称其为「全局唯一海报卡片」），首页、分类、两个搜索页、人物页各自持有
   私有实现；`SourceCategoryScreen.kt` 的注释明写「尺寸 / 圆角 / 标题字号与首页 `PosterTile`
   逐项对齐」——手工同步。归一属于转场敏感改动，需真机验证后才能动。
+
+## B43 · 删除零调用的 StandardPosterCard
+
+`ui/components/StandardPosterCard.kt` 里的 `StandardPosterCard`（带完整 3D 视差、共享元素
+转场收敛、评分角标与流光的海报卡）**全仓零调用**：首页用 `TmdbHomeContent.PosterTile`、
+分类页用 `SourceCategoryScreen.SourcePoster`、两个搜索页各有 `SearchPosterTile` /
+`TmdbSearchPosterTile`、人物页用 `PosterCollage`。各页的私有实现已经把它的 3D 逻辑复制走，
+原版成为孤儿，而交接文档仍称它是「全局唯一海报卡片」。
+
+删除 230 行函数体与随之失效的 20 余行 import。同文件的 `SharedPosterTransition`——共享元素
+key 的持有者、`AppNavigation` 在 detail 路由写入它——保留，文件改名为
+`SharedPosterTransition.kt` 与内容一致。整套 3D/转场约定（HANDOVER 5.2）不受影响：它描述
+的是各页实际卡片与 `SharedPosterTransition` 的配合，与这张无人调用的卡片无关。
+
+验证：`verifyArchitecture` 通过；127 个 JVM 用例全绿；`:app:assembleDebug` 通过。
+未装机——本批不动 UI 行为（删的是零调用函数）。
