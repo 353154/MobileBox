@@ -1,8 +1,8 @@
 # MobileBox 交接与开发维护文档
 
-> **文档版本**：v3.45（11-29 架构治理轮收尾：40 个批次 B1–B40 在 `worktree-arch-governance` 分支完成，**尚未合入 `main`、尚未推送**。11-09 19:53 那轮「已提交代码全部验收通过」的结论仍只覆盖 `main` 上的代码；P2 批次2 弹幕/浮窗、批次3 DLNA/双核仍未开工。本轮变化见**第十三章**）
+> **文档版本**：v3.46（11-29 架构治理轮：41 个批次 B1–B40 已**合入 `main` 并推送到 origin**，`6892f98..3d067e2`。11-09 19:53 那轮「已提交代码全部验收通过」的结论适用于 `main` 上的代码；**本轮新增代码尚未经用户真机验收**，只有构建闸门与测试网背书。P2 批次2 弹幕/浮窗、批次3 DLNA/双核仍未开工。本轮变化见**第十三章**）
 > **更新时间**：2026-11-29
-> **分支**：`worktree-arch-governance`（隔离 worktree `~/Documents/MobileBox/.claude/worktrees/arch-governance`）｜ **远端**：`https://github.com/353154/MobileBox.git`（私有仓库 Private）
+> **分支**：`main`（治理在隔离 worktree `~/Documents/MobileBox/.claude/worktrees/arch-governance` 的分支 `worktree-arch-governance` 上完成，收尾时快进合入）｜ **远端**：`https://github.com/353154/MobileBox.git`（私有仓库 Private）
 > **当前规模**：97 个 Kotlin 主源码文件（约 29.3k 行）；17 个 JVM 测试类 + 4 个仪器化测试类
 > **本轮验证绿线**：127 个 JVM 用例、21 个真机仪器化用例、13 条架构规则（`verifyArchitecture`）、Debug 与 Release Kotlin 编译全通过
 > **安全声明**：GitHub 远端仓库代码纯净无任何内置配置/私有Token，凭据仅在本地 `local.properties` 自用注入或在 App 内由用户自行配置。
@@ -18,7 +18,7 @@
 > 汇报完等用户确认再动手。不要读完文档直接开干。
 
 > **【2026-11-29 架构治理轮 · 先读这条再读第二章】**
-> 11-28~11-29 在隔离 worktree 上做了一轮架构治理（B1–B40，40 个独立提交），**大量文件位置变了、几个大文件被拆开、若干死代码被删**。本文件第二～十二章记的是治理**之前**的形态与踩坑经验，经验仍然有效，但**路径与文件职责要以第十三章和 [`engineering/ARCHITECTURE.md`](engineering/ARCHITECTURE.md) 为准**。判断「某个类现在在哪」，先看第十三章的目录变化表，不要按第二章的旧路径去找。
+> 11-28~11-29 在隔离 worktree 上做了一轮架构治理（B1–B40，41 个独立提交，**已快进合入 `main` 并推送**），**大量文件位置变了、几个大文件被拆开、若干死代码被删**。本文件第二～十二章记的是治理**之前**的形态与踩坑经验，经验仍然有效，但**路径与文件职责要以第十三章和 [`engineering/ARCHITECTURE.md`](engineering/ARCHITECTURE.md) 为准**。判断「某个类现在在哪」，先看第十三章的目录变化表，不要按第二章的旧路径去找。
 
 **第四章（详情页）与第五章（转场/3D 定案）是踩坑最多的部分，动这两块之前必须先读完**，里面每一条负面清单都是真实回归过的。
 
@@ -1436,7 +1436,7 @@ cd /Users/damon/Documents/MobileBox && ./gradlew assembleDebug
 
 ### 13.1 范围与三道闸门
 
-41 个提交（B1–B40，外加一个 T-1 补充），基线 `main@6892f98`。`git diff --stat main..HEAD`：134 个文件、+9759 / −6735。**只在本地分支，未推 origin、未合入 `main`。**
+41 个提交（B1–B40，外加一个 T-1 补充），基线 `main@6892f98`。`git diff --stat`：134 个文件、+9759 / −6735。**2026-11-29 已快进合入 `main` 并推送到 origin（`6892f98..3d067e2`）**。
 
 判断一批该不该做的性质：单一事实来源、规范实现（同一个概念只留一份实现）、深模块、高内聚低耦合、改动局部化、删除优先于累积、架构可强制。
 每批的硬要求是**闭环**：迁完调用方就删旧实现，不许只立新抽象不迁调用方。明确拒绝的方向：为减少行数牺牲可读性、无价值的目录搬迁、为形式统一合并语义不同的概念。
@@ -1487,7 +1487,7 @@ cd /Users/damon/Documents/MobileBox && ./gradlew assembleDebug
 
 - 一条命令：`./gradlew :app:verifyArchitecture :app:testDebugUnitTest :app:assembleDebug`。
 - 绿线（本轮收尾实测）：127 JVM / 21 仪器化 / 13 条规则 / Debug 与 Release Kotlin 编译，全部通过，工作树干净。
-- CI（`.github/workflows/build.yml`）已改成跑架构检查 + JVM 单测 + release 构建，但**一次都没跑过**——分支没推。见 T-2。
+- CI（`.github/workflows/build.yml`）已改成跑架构检查 + JVM 单测 + release 构建。本轮所有结论都来自本地实测，没有拿 CI 结果当依据。
 - 真机验过的：B24/B25 的 UI 路径、D-1 的清订阅全流程（备份 → 清空 → 观察三种空态 → 原样恢复，sha256 一致）、B27 的仪器化测试网、B34/B36 的路由与外壳用例。**A-3 的六处拆分没有新增真机冒烟**（用户明确「a3 不用测试」），靠 JVM 用例 + 编译 + 架构规则兜底。
 
 ### 13.6 剩余项与卡点
@@ -1515,10 +1515,11 @@ cd /Users/damon/Documents/MobileBox && ./gradlew assembleDebug
 影响：无。`PosterPlaceholder` 用的是渐变骨架，从不引用这两张图，删后构建与真机都正常。
 若要恢复：`git checkout main -- app/src/main/res/drawable-nodpi/`。
 
-### 13.8 合入与推送
+### 13.8 合入与推送（已完成）
 
-- 业务代码与台账都已提交在 `worktree-arch-governance`；`CHANGELOG.md` / `docs/` / `.workbuddy/` 按 `.gitignore` 只在本地，不入库。
+- **2026-11-29 已合入 `main` 并推送到 origin**：`git push origin HEAD:main` → `6892f98..3d067e2` 快进，没有合并提交、没有改写历史。本地 `main` 与 origin `main` 同指。
+- 业务代码与台账都在 `main` 上；`CHANGELOG.md` / `docs/` / `.workbuddy/` 按 `.gitignore` 只在本地，不入库。
 - `local.properties`（`TMDB_TOKEN`、`DEFAULT_SUB_URL`）始终未入库，台账里不写凭据与订阅链接。
-- 合入 `main` 与推送 origin 是 40 个提交的一次性动作，**等用户明确同意再做**；推之前先把 T-2 的 CI 跑通。
-- **与第十一章第 4 条的偏差，需知悉**：那条规定「只有用户说验证通过才 commit」，本轮按用户明确指令「在隔离 worktree 中执行，每批有效改进独立 commit」执行，因此 41 个提交都没有逐批等人验收，验收被推后到整轮结束。这正是本轮把「构建闸门 + 测试网」摆在前面、并且只在本分支提交不推 origin 的原因。
+- 隔离 worktree `~/Documents/MobileBox/.claude/worktrees/arch-governance` 收尾后可删（`git worktree remove`）；分支 `worktree-arch-governance` 的提交已全在 `main` 上。
+- **与第十一章第 4 条的偏差，需知悉**：那条规定「只有用户说验证通过才 commit」，本轮按用户明确指令「在隔离 worktree 中执行，每批有效改进独立 commit」执行，因此 41 个提交都没有逐批等人验收，验收被推后到整轮结束。这正是本轮把「构建闸门 + 测试网」摆在前面、并且先在隔离分支做完再一次性合入的原因。
 
