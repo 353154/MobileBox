@@ -14,13 +14,8 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
@@ -107,7 +102,7 @@ import com.damon.mobilebox.ui.theme.AppThemeState
 import com.damon.mobilebox.ui.components.HomeBaseColor
 import com.damon.mobilebox.ui.components.NavGlyph
 import com.damon.mobilebox.ui.components.NavGlyphIcon
-import com.damon.mobilebox.ui.components.ModernToastMessage
+import com.damon.mobilebox.ui.components.ToastHost
 import com.damon.mobilebox.ui.components.CupertinoSwitch
 import com.damon.mobilebox.ui.components.ColorPickerDialog
 import com.damon.mobilebox.ui.components.StandardDialog
@@ -325,37 +320,13 @@ fun AnimatedMainScreen(
                         }
                     }
 
-        // 浮层极简提示框 (ModernToastMessage，遵循 Emil Kowalski Sonner 仿生弹簧与微景深)
-        AnimatedVisibility(
-            visible = toastMessage != null,
-            enter = slideInVertically(
-                initialOffsetY = { it / 2 },
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeIn(tween(160)) + scaleIn(
-                initialScale = 0.92f,
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ),
-            exit = slideOutVertically(
-                targetOffsetY = { it / 3 },
-                animationSpec = tween(160, easing = FastOutLinearInEasing)
-            ) + fadeOut(tween(140)) + scaleOut(
-                targetScale = 0.95f,
-                animationSpec = tween(160)
-            ),
+        // 浮层极简提示框：动画规格与导航层共用 ToastHost，只有底部留白不同
+        ToastHost(
+            message = toastMessage,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 76.dp)
-        ) {
-            toastMessage?.let { msg ->
-                ModernToastMessage(message = msg)
-            }
-        }
+        )
     }
 
     // TVBox 真实订阅与源配置弹窗

@@ -1,21 +1,15 @@
 package com.damon.mobilebox.ui.navigation
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -38,7 +32,7 @@ import androidx.navigation.compose.rememberNavController
 import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.watch.WatchStore
-import com.damon.mobilebox.ui.components.ModernToastMessage
+import com.damon.mobilebox.ui.components.ToastHost
 import com.damon.mobilebox.ui.components.SharedPosterTransition
 import com.damon.mobilebox.ui.detail.MovieDetailScreen
 import com.damon.mobilebox.ui.main.AnimatedMainScreen
@@ -310,35 +304,11 @@ fun AppNavigation(themeManager: ThemeManager) {
             }
         }
 
-        AnimatedVisibility(
-            visible = navToastMessage != null,
-            enter = slideInVertically(
-                initialOffsetY = { it / 2 },
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeIn(tween(160)) + scaleIn(
-                initialScale = 0.92f,
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ),
-            exit = slideOutVertically(
-                targetOffsetY = { it / 3 },
-                animationSpec = tween(160, easing = FastOutLinearInEasing)
-            ) + fadeOut(tween(140)) + scaleOut(
-                targetScale = 0.95f,
-                animationSpec = tween(160)
-            ),
+        ToastHost(
+            message = navToastMessage,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 36.dp)
-        ) {
-            navToastMessage?.let { msg ->
-                ModernToastMessage(message = msg)
-            }
-        }
+        )
     }
 }

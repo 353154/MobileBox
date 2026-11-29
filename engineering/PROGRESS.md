@@ -503,7 +503,8 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B56 | `fce069d` | 播放器数据源两份完全相同的配置收成一份，新增 R21 |
 | B57 | `343dae8` | 设置类分组卡的外观收成 `SectionCard`（7 处 → 1 处定义） |
 | B58 | `fed6ec1` | TMDB Key 弹窗三处装配收成 `TmdbKeyDialogs`，删掉纯转发的 `hasBuiltInKey`；新增 R22 |
-| B59 | 本批 | 17sp Bold 的标题 11 处收成 `AppTypography.title()`，新增 R23；D-13 的第二半核完定为「不改」 |
+| B59 | `4149367` | 17sp Bold 的标题 11 处收成 `AppTypography.title()`，新增 R23；D-13 的第二半核完定为「不改」 |
+| B60 | 本批 | toast 浮层的 9 个动画参数两份逐字相同，收成 `ToastHost`；观影列表那份手感不同，记为 D-27 |
 
 ### 记账订正
 
@@ -1193,3 +1194,44 @@ D-13 剩下的一半是：`trending` 请求全失败时返回空表，与 `list(
 `trending(...) -> N items` 成功日志，因此无法确认 OkHttp 真的采纳了系统代理——请求也可能照常成功了。
 结论的依据是上面的代码路径（调用方逐字段兜底），不是这次观察。要真正验证这条，得有一根 USB 线
 把 adb 从 WiFi 上摘下来，才能安全地关掉 WiFi 断网；当前只有无线一条通道，断网即失联。
+
+## B60 · toast 浮层的动画规格收成一份
+
+B58 那轮把重复块扫描的条件改成「同一窗口出现在两个以上文件」后还剩一组没做：
+`ModernToastMessage` 的出场动画。`AnimatedMainScreen`（主壳）与 `AppNavigation`（导航层）
+各写了一遍同一个 `AnimatedVisibility`——弹入是 `slideInVertically(it / 2, spring(0.78f, MediumLow))`
++ `fadeIn(tween(160))` + `scaleIn(0.92f, spring(0.78f, MediumLow))`，弹出是
+`slideOutVertically(it / 3, tween(160, FastOutLinearIn))` + `fadeOut(tween(140))` +
+`scaleOut(0.95f, tween(160))`。**9 个数值逐字相同**，只有底部留白不同（76dp / 36dp，
+那是让过底部导航栏的距离）。
+
+改一处不会带动另一处，症状是「两个页面弹出的 toast 弹起来不一样高」——没人会主动报这种 bug，
+但手指能察觉。
+
+收成 `ui/components/ToastHost.kt`，两个调用点各剩一次调用：
+
+```kotlin
+ToastHost(
+    message = toastMessage,
+    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 76.dp)
+)
+```
+
+位置与留白仍由调用方给：`align(BottomCenter)` 只能在 `BoxScope` 里取，底部留白要按页面避开
+导航栏与系统手势条，收进来就得开两个参数——和 B57「只接管外观不接管内边距」是同一条边界。
+
+**观影列表那一份没收。** `WatchListScreen` 用的是 `fadeIn() + slideInVertically { it }`，
+默认 tween、没有弹簧也没有缩放，是另一种手感。统一它属于产品决定，记在 D-27。
+
+**不加 R 规则。** 试着锚 `initialScale = 0.92f`，但全仓有 12 处 `0.92f`（颜色 alpha、`scaleX`/`scaleY`、
+`TmdbSectionScreen` 自己的转场），一立就是误报；锚 `Spring.StiffnessMediumLow` 同样散落在四处。
+和 B57 的结论一样：能立住的规则锚定的是唯一标识符或唯一常量，不是一段动画排版。
+
+代码 +72 / −68：新文件 63 行（KDoc 占大半），两个调用点各少 30 行上下，合计**基本持平**。
+这批的收益不是行数，而是一份 9 个数值的动画规格只写一次。
+
+验证：`verifyArchitecture` 20 条通过；159 个 JVM 用例全绿；`:app:assembleDebug` 通过。
+真机装新包后设置页、TVBox 订阅弹窗、直播页下拉刷新都正常，无崩溃。**toast 本身没抓到截图**：
+主壳 toast 落在 76dp 处，被 `Dialog` 的独立窗口盖住（在 TVBox 弹窗里点站点那次就是被挡）；
+直播页下拉刷新的「已为您刷新最新电视直播列表」在 1.6 秒与 3 秒两次截图里都已消失。
+动画参数是逐字搬移、承载它的 composable 换了但参数没动，所以没有拿这次观察当结论。
