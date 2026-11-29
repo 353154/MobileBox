@@ -12,7 +12,6 @@ import com.damon.mobilebox.data.tmdb.TmdbRepository
 import com.damon.mobilebox.data.settings.PlaybackSettings
 import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.data.watch.WebDavConfig
-import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,9 +20,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * MobileBox 全局 Application
- * 作为 Hilt 依赖注入容器的顶层根入口与全局 Coil ImageLoader 工厂
+ *
+ * 进程级服务全部是 `object` + 显式 `init(this)`，没有依赖注入框架参与：
+ * 每个 service 自己持有状态，初始化顺序在这里一眼看完，不需要注解处理器生成容器。
  */
-@HiltAndroidApp
 class MobileBoxApp : Application(), ImageLoaderFactory {
     companion object {
         const val TAG = "MobileBox"
@@ -72,6 +72,6 @@ class MobileBoxApp : Application(), ImageLoaderFactory {
         CoroutineScope(Dispatchers.IO).launch {
             com.damon.mobilebox.data.tvbox.TvBoxRepository.initFromCache(this@MobileBoxApp)
         }
-        Log.i(TAG, "MobileBoxApp 初始化成功，Hilt 依赖注入容器已就绪")
+        Log.i(TAG, "MobileBoxApp 初始化成功")
     }
 }

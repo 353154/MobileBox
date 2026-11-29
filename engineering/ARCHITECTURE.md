@@ -4,7 +4,7 @@
 
 ## 应用与依赖
 
-- Android 手机端单模块 `:app`，Kotlin / Jetpack Compose；`MainActivity` 是唯一 Activity 和启动入口，`MobileBoxApp` 初始化进程级服务与 Coil。Media3 ExoPlayer 是实际播放内核。Hilt 当前只承担少量设备侧注入，并未组织全项目的依赖。
+- Android 手机端单模块 `:app`，Kotlin / Jetpack Compose；`MainActivity` 是唯一 Activity 和启动入口，`MobileBoxApp` 初始化进程级服务与 Coil。Media3 ExoPlayer 是实际播放内核。**全仓不使用依赖注入框架**：进程级服务都是 `object` + 显式 `init(context)`，由 `MobileBoxApp.onCreate` 按固定顺序初始化，没有注解处理器参与（B42 移除了已无注入点的 Hilt/KSP）。
 - `MainActivity` → `AppNavigation` → 首页容器、详情、搜索、TMDB 分区和人物页、观影列表。首页容器内有主页、搜索、直播、我的、设置五页。订阅站点分类只由搜索页的 `SourceCategoryScreen` 渲染。直播和详情共用 `MobileVideoPlayer`，分别负责选台与集数/线路编排。
 - `ui/navigation` 负责路由和转场，`ui/components` / `ui/theme` 负责共享 Compose 组件、动效和主题。`ui/detail`、`ui/main`、`ui/search` 等目前既渲染，也消费仓库单例并编排请求；没有通用 ViewModel 层。
 - `data/tvbox` 解析订阅、MacCMS、直播列表和 EPG；站点能否用于检索由 `TvBoxSite.canSearch` 一处判定。`data/tmdb` 只负责 TMDB 查询、鉴权、故障切换与缓存，不认识采集源；`data/source` 的 `TmdbSourceFinder` 同时依赖两者，把 TMDB 条目映射成订阅源里能播的线路。`data/watch` 持有观看统计、收藏与 WebDAV，`data/settings` 持有播放和 TMDB 偏好，`data/search` 管理最近搜索。

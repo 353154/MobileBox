@@ -3,8 +3,6 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.hilt)
 }
 
 // 分发用的默认订阅源不写进代码（避免把源地址提交到公开仓库），
@@ -109,9 +107,8 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.gson)
 
-    // Hilt 核心注入库与 KSP 编译器
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.compiler)
+    // 进程级服务都是 object + 显式 init（见 MobileBoxApp），没有 DI 框架参与：
+    // 曾经挂在这里的 Hilt/KSP 在唯一注入点被删除后已是纯构建开销（D-9）。
 
     // JVM 单元测试：只测纯逻辑（时间格式、路由编解码、解析器、匹配算法）
     testImplementation(libs.junit)

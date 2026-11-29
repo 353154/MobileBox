@@ -11,13 +11,11 @@ import com.damon.mobilebox.ui.navigation.AppNavigation
 import com.damon.mobilebox.ui.player.PipController
 import com.damon.mobilebox.ui.theme.ThemeManager
 import com.damon.mobilebox.ui.theme.TvBoxTheme
-import dagger.hilt.android.AndroidEntryPoint
 
 /**
  * 移动端主界面
  * 基于 Jetpack Compose + SharedTransitionLayout 共享元素转场 + MD3 柔和色彩体系
  */
-@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -495,3 +495,43 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
   明确要求保留。影响为零（`PosterPlaceholder` 用渐变骨架，从不引用这两张图）。这是本轮
   唯一一处与既有用户指示不一致的删除，已在交接文档 13.7 记录；**用户 2026-11-29 指示忽略，
   不再追问、不再排期**。
+
+---
+
+## B41 · 偏好回填竞态
+
+B31 引入 `writeSeq` 想解决「setter 改了内存、收集协程把旧快照回填」的竞态，但序号在
+`collect` 体内读取：若 DataStore 的收集被推迟到两次本地写入之后才执行，取到的已是最新号，
+`writeSeq.get() != seqAtEmit` 恒为 false，判定失效，旧快照照常回填。全量跑单测时可稳定复现
+——基线实测 127 例中 1 例失败（`PlaybackSettingsTest:60` 期望 `true` 读到 `false`），
+此前一直被当作「偶发」。
+
+`PlaybackSettings` 是 `playback_prefs` 的唯一写入方，运行期不会有第二方改动磁盘，所以初值
+只读一次就够：`ds.data.first()` 加一个 `@Volatile Boolean` 判断「读取期间是否已有本地写入」。
+`AtomicLong` 与四处 `incrementAndGet` 一并删除。持久化的键、默认值、落盘时机未改动。
+
+验证：`verifyArchitecture` 通过；127 个 JVM 用例全绿（修复前 1 例失败）。未装机。
+
+## B42 · 移除无注入点的 Hilt/KSP
+
+删除唯一的注入点之后，`@HiltAndroidApp`（1 处）与 `@AndroidEntryPoint`（1 处）不再注入任何
+成员，而 `@Inject` / `@HiltViewModel` / `@Module` / `@Provides` 全仓为 0 —— Hilt 与 KSP 只剩
+构建开销（D-9）。
+
+删除面：根 `build.gradle.kts` 与 `:app` 的两个插件条目、`hilt-android` / `hilt-compiler` 两个
+依赖、`libs.versions.toml` 的版本与插件定义、`MobileBoxApp` 与 `MainActivity` 的注解和 import、
+`proguard-rules.pro` 注释里的 Hilt。进程级服务本来就是 `object` + 显式 `init`，没有容器需要替换。
+
+验证：`verifyArchitecture` 通过；127 个 JVM 用例全绿；`:app:assembleDebug` 通过，APK
+24.4 → 24.3 MB，任务列表里已无 `kspDebugKotlin` / `hiltJavaCompileDebug`。
+**Release 构建与真机启动未验**。
+
+## 待确认
+
+- **真机装机被签名阻塞**：手机上既有的 `com.damon.mobilebox` 由原机器的 debug keystore 签名，
+  本机新生成的 keystore 与之不匹配（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。卸载重装会丢掉
+  订阅 / 观看历史 / 追剧数据，未擅自执行。在此之前所有 UI 类改动只能到「构建闸门」为止。
+- **海报卡存在 7 套平行实现**：`ui/components/StandardPosterCard.kt` 的 `StandardPosterCard`
+  全仓零调用（文档仍称其为「全局唯一海报卡片」），首页、分类、两个搜索页、人物页各自持有
+  私有实现；`SourceCategoryScreen.kt` 的注释明写「尺寸 / 圆角 / 标题字号与首页 `PosterTile`
+  逐项对齐」——手工同步。归一属于转场敏感改动，需真机验证后才能动。

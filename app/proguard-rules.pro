@@ -1,4 +1,4 @@
-# Preserve generic signatures, annotations, and inner classes for Gson / TypeToken / Hilt / Compose
+# Preserve generic signatures, annotations, and inner classes for Gson / TypeToken / Compose
 -dontobfuscate
 -keepattributes Signature, InnerClasses, EnclosingMethod, Exceptions
 -keepattributes RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations
