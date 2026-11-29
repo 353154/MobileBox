@@ -24,9 +24,9 @@
 | D-13 | 待办（B38 发现） | `trending` 的缓存存的是 `take(limit)` 之后的结果，键里没有 `limit`；且请求全失败时返回空表并丢弃旧缓存，与 `list()` 的「失败回退上一次」口径相反 | 先定口径：限制要不要进键、失败要不要保底。改动会影响首页首屏，需真机看冷启动与断网两种情形 |
 | D-14 | 待办（B38 发现） | `rowCache` 没有淘汰，注释里的「首页四行最多四个 key」已过期 —— `discover`/`discoverFiltered` 也走 `list()`，key 随类型×年份组合无限增长 | 给它一个上限或 TTL，并把注释改回与实现一致；先量一次真实组合数，不要凭感觉设 |
 | D-15 | 待办（B38 发现） | `TmdbCache` 的磁盘键是 `标题|年份|类型`，不含语言 | 现在语言是常量 `zh-CN` 所以无影响；一旦语言跟随设置就会把旧语言的条目当本语言结果复用。等语言可配时一起改，并处理已有磁盘缓存 |
-| D-16 | 待办（B38 发现） | `searchPeople` 的 role 映射缺 `"Production"` 分支，同一人在搜索页显示「影人」、在热门人物页显示「制片」 | 合并成一份映射即可，但属于改行为（搜索页会开始显示「制片」），要先确认文案口径 |
+| D-16 | 已完成（B45） | `searchPeople` 的 role 映射缺 `"Production"` 分支，同一人在搜索页显示「影人」、在热门人物页显示「制片」 | 三份映射（`TmdbPeople` 两处 + `TmdbSearch` 一处）并成 `TmdbPersonRole.kt` 的 `tmdbDepartmentLabel(department, fallback)`；**默认值不合并**，热门人物页给「演员」、搜索页给「影人」，两处语境不同。行为变化：搜索页的 `Production` 从「影人」变「制片」（缺分支是遗漏，不是口径）。`TmdbPersonRoleTest` 5 条钉住四种身份、null/未知/空白、以及大小写敏感 |
 | D-8 | 已修复（B27） | 宽松 `SimpleDateFormat` 让紧凑格式吞掉带连字符的 EPG 时间，把 `2026-01-28 16:00:00` 解析成 2025-11-30 的乱值，整张节目单错位 | B27 给每条格式配一个形状正则，先筛形状再宽松解析；仪器化 XMLTV 用例 + 5 个 JVM 用例锁定。原始三种写法都仍被接受，历史数据不误拒 |
-| T-1 | 已覆盖 | 127 个 JVM 用例 + 21 个仪器化用例 | JVM 侧新增订阅结构解析 10 条（`parseSubscriptionContent` 可测入口）与路由编解码 14 条；仪器化侧新增 `resolveRelativeUrl` 6 条（JVM 里 `Uri.parse` 是抛 "not mocked" 的桩，异常还会被函数自己的 catch 吞掉，看着像通过）与路由真机契约 7 条。仍然是本地回归工具，不进 CI（runner 上没有设备） |
+| T-1 | 已覆盖 | 132 个 JVM 用例 + 21 个仪器化用例 | JVM 侧新增订阅结构解析 10 条（`parseSubscriptionContent` 可测入口）与路由编解码 14 条；仪器化侧新增 `resolveRelativeUrl` 6 条（JVM 里 `Uri.parse` 是抛 "not mocked" 的桩，异常还会被函数自己的 catch 吞掉，看着像通过）与路由真机契约 7 条。仍然是本地回归工具，不进 CI（runner 上没有设备） |
 | T-2 | 已接入 | CI 工作流已声明架构检查、JVM 测试与 release 构建 | 已推送 `main`（2026-11-29，`6892f98..3d067e2`），工作流随推送执行；本轮结论未以 CI 为依据 |
 | T-3 | 待评估 | Gradle 文本规则只能发现特定写法 | 如果规则出现误报或需约束依赖图，再考虑 AST / Lint；先不加整套格式治理工具 |
 | T-4 | 已接入 | `:app` 打开 `allWarningsAsErrors`（B18），Debug、单测与 Release 三个 Kotlin 编译任务全量重编译通过；反例（未使用局部变量）立即失败 | 若依赖升级带来成片新告警，逐个修或定点 `@Suppress` 并写明原因；不要整体关掉开关 |

@@ -488,7 +488,8 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B41 | `1572252` | 偏好初值只读一次，消除 B31 遗留的回填竞态（127 例由 1 红转全绿） |
 | B42 | `53f3cf9` | 移除已无注入点的 Hilt/KSP；D-9 结项 |
 | B43 | `e6d9406` | 删除零调用的 `StandardPosterCard`（净 −275 行） |
-| B44 | 本批 | 新增 R17：禁止重新引入依赖注入框架，含正反例验证 |
+| B44 | `b92df99` | 新增 R17：禁止重新引入依赖注入框架，含正反例验证 |
+| B45 | 本批 | TMDB 人物身份映射三份并一份，补回搜索页漏掉的「制片」（D-16） |
 
 ### 记账订正
 
@@ -571,3 +572,29 @@ R17 匹配 Kotlin 中的 `import dagger.*`，以及 `@HiltAndroidApp` / `@Androi
 2. 埋入反例 `TempInjectProbe.kt`（`import dagger.hilt.android.HiltAndroidApp` 加
    `@HiltAndroidApp`）→ 在 `:3` 与 `:5` 两处报 R17，构建在 `preBuild` 阶段中断（exit 1）；
 3. 移除反例 → 恢复绿。
+
+## B45 · TMDB 人物身份映射收成一份
+
+`known_for_department` → 中文标签的 `when` 全仓抄了三份：`TmdbPeople.popularPeople` 一处、
+`TmdbPeople.fetchPeoplePage` 一处、`TmdbSearch.searchPeople` 一处。三份的前四个分支字面一致，
+差别只在 `else`：热门人物页给「演员」、搜索页给「影人」。
+
+三份里**有一份是错的**：`searchPeople` 漏了 `"Production"` 分支。同一个制片人在热门人物页显示
+「制片」，在搜索页却落到「影人」。这不是文案口径不一致，是抄写时漏了一行——B38 把它记成
+D-16，备注里写着「要先确认文案口径」，其实唯一需要决定的是默认值，缺分支本身无需确认。
+
+做法是抽出 `TmdbPersonRole.kt` 里的 `tmdbDepartmentLabel(department, fallback)`，三个调用点各
+变成一行。**默认值不合并进函数**：两处语境不同（热门人物榜的结果绝大多数是演员；搜索结果是
+任意身份，用中性的「影人」更合适），强行统一成一份默认值属于「为形式一致而合并语义不同的
+概念」，正是本轮治理明令禁止的。
+
+净变化：新增 1 个文件 20 行（含注释）、3 处 `when` 换成 3 行、1 个 import 删除。行为变化只有
+一处：搜索页的 `Production` 从「影人」变「制片」。
+
+`TmdbPersonRoleTest` 5 条：四种身份各归各位；`Production` 在两个 fallback 下都返回「制片」
+（D-16 的回归点）；null／未知值／空串／纯空白走 fallback；前后空白被裁掉；**大小写敏感**
+——TMDB 返回的是首字母大写的枚举，故意不做归一，否则将来新增枚举会把未知值悄悄归到某个旧
+标签上。
+
+验证：`verifyArchitecture` 14 条规则通过；132 个 JVM 用例全绿（B44 的 127 + 本批 5）。
+未装机——纯映射逻辑，JVM 可覆盖，且本机装机仍被既有包的签名不匹配挡着（见待确认项）。

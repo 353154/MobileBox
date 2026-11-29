@@ -104,12 +104,7 @@ internal object TmdbPeople {
                     val name = item.name?.trim().orEmpty()
                     val profileUrl = TmdbImage.profile(item.profilePath)
                     if (item.id > 0 && name.isNotEmpty() && profileUrl.isNotEmpty()) {
-                        val role = when (item.department?.trim()) {
-                            "Directing" -> "导演"
-                            "Writing" -> "编剧"
-                            "Production" -> "制片"
-                            else -> "演员"
-                        }
+                        val role = tmdbDepartmentLabel(item.department, "演员")
                         collected.add(
                             TmdbPerson(
                                 name = name,
@@ -151,12 +146,7 @@ internal object TmdbPeople {
             val name = item.name?.trim().orEmpty()
             val profileUrl = TmdbImage.profile(item.profilePath)
             if (item.id > 0 && name.isNotEmpty() && profileUrl.isNotEmpty()) {
-                val role = when (item.department?.trim()) {
-                    "Directing" -> "导演"
-                    "Writing" -> "编剧"
-                    "Production" -> "制片"
-                    else -> "演员"
-                }
+                val role = tmdbDepartmentLabel(item.department, "演员")
                 TmdbPerson(
                     name = name,
                     role = role,

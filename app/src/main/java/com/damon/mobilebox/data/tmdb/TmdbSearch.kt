@@ -211,12 +211,7 @@ internal object TmdbSearch {
             )
             .take(limit)
             .map { item ->
-                val dept = when (item.department) {
-                    "Acting" -> "演员"
-                    "Directing" -> "导演"
-                    "Writing" -> "编剧"
-                    else -> "影人"
-                }
+                val dept = tmdbDepartmentLabel(item.department, "影人")
                 TmdbPerson(
                     name = item.name?.trim().orEmpty(),
                     role = dept,
