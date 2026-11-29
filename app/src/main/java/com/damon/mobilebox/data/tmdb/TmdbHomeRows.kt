@@ -130,7 +130,7 @@ internal object TmdbHomeRows {
             limit = limit,
             force = force
         )
-        return (primary + global).distinctBy { "${it.mediaType}:${it.tmdbId}" }.take(limit)
+        return (primary + global).distinctBy { it.key }.take(limit)
     }
 
     /** 高分剧集（按当前 TMDB 数据来源语言拉取高分剧集，不足 15 部时自动补齐全球高分剧集供海报墙展示）。 */
@@ -165,7 +165,7 @@ internal object TmdbHomeRows {
             limit = limit,
             force = force
         )
-        return (primary + global).distinctBy { "${it.mediaType}:${it.tmdbId}" }.take(limit)
+        return (primary + global).distinctBy { it.key }.take(limit)
     }
 
     /** 本周趋势（横向 16:9 卡片列表与更多展开页，融合当前语言的剧集与电影热门趋势）。 */
@@ -203,7 +203,7 @@ internal object TmdbHomeRows {
             if (i < tvList.size) merged.add(tvList[i])
             if (i < movieList.size) merged.add(movieList[i])
         }
-        merged.distinctBy { "${it.mediaType}:${it.tmdbId}" }.take(limit)
+        merged.distinctBy { it.key }.take(limit)
     }
 
     /** 近一月 · 热门综艺（真人秀 10764 / 脱口秀 10767，跟随当前 TMDB 数据来源语言）。 */

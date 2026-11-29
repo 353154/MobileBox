@@ -61,7 +61,7 @@ internal object TmdbLogos {
      */
     suspend fun logoOf(meta: TmdbMeta): TmdbMeta {
         if (meta.logoUrl.isNotBlank()) return meta
-        val key = TmdbMetaIndex.indexKey(meta.mediaType, meta.tmdbId)
+        val key = meta.key
         val logo = logoCache[key]
             ?: fetchLogo(meta.mediaType, meta.tmdbId).also { logoCache[key] = it }
         return if (logo.url.isBlank()) meta

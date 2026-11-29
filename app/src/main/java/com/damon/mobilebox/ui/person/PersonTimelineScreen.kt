@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tmdb.TmdbPersonProfile
 import com.damon.mobilebox.data.tmdb.TmdbPersonWork
 import com.damon.mobilebox.data.tmdb.TmdbRepository
@@ -238,7 +239,8 @@ fun PersonTimelineScreen(
             } else {
                 items(
                     items = profile?.works.orEmpty(),
-                    key = { "${it.mediaType}:${it.tmdbId}" }
+                    // 年表条目是 TmdbPersonWork，不是 TmdbMeta，只借用同一份键定义。
+                    key = { TmdbMeta.keyOf(it.mediaType, it.tmdbId) }
                 ) { work ->
                     TimelineRow(
                         work = work,
@@ -704,7 +706,7 @@ private fun TimelineRow(
                 PosterImage(
                     url = work.posterUrl,
                     title = work.title,
-                    seed = "${work.mediaType}:${work.tmdbId}",
+                    seed = TmdbMeta.keyOf(work.mediaType, work.tmdbId),
                     modifier = Modifier.fillMaxSize()
                 )
             }

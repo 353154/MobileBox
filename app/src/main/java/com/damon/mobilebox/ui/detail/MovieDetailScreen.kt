@@ -1801,7 +1801,8 @@ private fun RelatedWorksRow(items: List<TmdbRelatedWork>, onOpen: (TmdbRelatedWo
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(
             items = items,
-            key = { "${it.mediaType}:${it.tmdbId}" },
+            // 相关作品是 TmdbRelatedWork，不是 TmdbMeta，只借用同一份键定义。
+            key = { TmdbMeta.keyOf(it.mediaType, it.tmdbId) },
             contentType = { "related_work_card" }
         ) { work ->
             Row(

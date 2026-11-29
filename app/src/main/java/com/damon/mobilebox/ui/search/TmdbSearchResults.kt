@@ -171,7 +171,7 @@ internal fun TmdbSearchResultRows(
                 ) {
                     items(
                         count = list.size,
-                        key = { idx -> "${list[idx].mediaType}:${list[idx].tmdbId}" },
+                        key = { idx -> list[idx].key },
                         contentType = { "tmdb_search_tile" }
                     ) { idx ->
                         TmdbSearchPosterTile(
@@ -210,7 +210,7 @@ private fun TmdbSearchPosterTile(
             PosterImage(
                 url = entry.posterUrl,
                 title = entry.title,
-                seed = "${entry.mediaType}:${entry.tmdbId}",
+                seed = entry.key,
                 modifier = Modifier.fillMaxSize()
             )
         }

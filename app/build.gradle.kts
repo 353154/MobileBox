@@ -180,7 +180,12 @@ val archRules = listOf(
     // 不负责清理，也不设上限。冷却/熔断那类「未来时刻」比较写成 `>` 或 `>=`，不会被这条误伤。
     ArchitectureRule("kt", Regex("""SystemClock\.elapsedRealtime\(\)\s*-\s*[\w.]+\s*<"""),
         "有过期语义的内存缓存统一走 TmdbMemoryCache，不内联新鲜度判断（R18）",
-        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/tmdb/.*"""))
+        requiredPath = Regex("""src/[^/]+/(?:java|kotlin)/com/damon/mobilebox/data/tmdb/.*""")),
+    // B52：条目唯一键 `mediaType:tmdbId` 曾在 21 处手写（去重、LazyColumn key、转场 seed、
+    // 缓存索引）。改一处格式不会带动其余二十处，症状是「命中率莫名下降、列表滚动错位」这类
+    // 很难归因的问题。定义只在 TmdbMeta.keyOf 一份。
+    ArchitectureRule("kt", Regex("""\$\{[^}]{0,40}\.mediaType\}:\$\{[^}]{0,40}\.tmdbId\}"""),
+        "条目唯一键只在 TmdbMeta.keyOf 定义，别处引用（R19）")
 )
 
 val verifyArchitecture by tasks.registering {

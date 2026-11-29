@@ -94,7 +94,7 @@ internal object TmdbListFeed {
             .mapNotNull { item ->
                 item.toTmdbMeta(mediaType).takeIf { it.title.isNotEmpty() }
             }
-            .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+            .distinctBy { it.key }
         items.forEach { TmdbMetaIndex.remember(it) }
         val totalPages = parsed.totalPages.coerceAtMost(500)
         val hasMore = page < totalPages && rawResults.isNotEmpty()

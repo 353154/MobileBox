@@ -40,7 +40,7 @@ internal object TmdbPeople {
             val tvSeeds = async { TmdbHomeRows.onTheAir(6, force) }
             val movieSeeds = async { TmdbHomeRows.nowPlaying(6, force) }
             (tvSeeds.await().take(4) + movieSeeds.await().take(4))
-                .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+                .distinctBy { it.key }
                 .take(6)
         }
         if (seedWorks.isNotEmpty()) {

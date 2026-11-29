@@ -35,6 +35,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.damon.mobilebox.data.tmdb.TmdbMeta
 import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.watch.WatchStore
 import com.damon.mobilebox.ui.components.ModernToastMessage
@@ -235,7 +236,7 @@ fun AppNavigation(themeManager: ThemeManager) {
                     val args = TmdbDetailArgs.from(entry)
                     // 轮播卡片本身没有 sharedBounds（不在海报网格里），这里的 key 只是让
                     // 详情页在栈上期间不误伤首页海报的 3D 状态；不会命中任何卡片，等于无操作。
-                    val tmdbKey = "tmdb:${args.mediaType}:${args.tmdbId}"
+                    val tmdbKey = "tmdb:${TmdbMeta.keyOf(args.mediaType, args.tmdbId)}"
                     DisposableEffect(tmdbKey) {
                         SharedPosterTransition.activeKey.value = "poster_$tmdbKey"
                         onDispose { SharedPosterTransition.activeKey.value = null }

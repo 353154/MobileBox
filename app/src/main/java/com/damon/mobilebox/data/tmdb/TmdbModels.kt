@@ -260,7 +260,24 @@ data class TmdbMeta(
     /** 匹配得分，仅用于排查刮错；>= 45 才会被采纳。 */
     val score: Int = 0,
     val updatedAt: Long = 0L
-)
+) {
+    /**
+     * 条目在进程内的唯一键。
+     *
+     * 这个字符串原先在 21 处手写：列表去重、`LazyColumn` 的 item key、共享元素转场 seed、
+     * 内存索引与各类缓存的 key。其中一处改了格式（比如分隔符），其余二十处不会跟着变，
+     * 症状是「缓存命中率莫名下降」或「列表滚动位置错乱」这种很难归因的问题。
+     *
+     * 前缀仍然由调用方自己加（`"trend:$key"` 这类是为了区分来源，不是同语义），
+     * 唯一被固化的是 `mediaType:tmdbId` 这一段。
+     */
+    val key: String get() = keyOf(mediaType, tmdbId)
+
+    companion object {
+        /** 手里只有 id 和类型时（路由参数、年表条目）用这个，与 [key] 是同一份定义。 */
+        fun keyOf(mediaType: String, tmdbId: Int): String = "$mediaType:$tmdbId"
+    }
+}
 
 /**
  * 分类浏览展开页右上角「排序」筛选项（严格对应参考截图的 5 个选项）。

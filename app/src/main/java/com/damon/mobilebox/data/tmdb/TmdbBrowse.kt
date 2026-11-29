@@ -91,7 +91,7 @@ internal object TmdbBrowse {
             )
         )
         return (regionItems + globalItems)
-            .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+            .distinctBy { it.key }
             .take(limit)
     }
 
@@ -177,7 +177,7 @@ internal object TmdbBrowse {
                     if (i < movieRes.items.size) merged.add(movieRes.items[i])
                 }
                 TmdbPageResult(
-                    items = merged.distinctBy { "${it.mediaType}:${it.tmdbId}" },
+                    items = merged.distinctBy { it.key },
                     hasMore = tvRes.hasMore || movieRes.hasMore
                 )
             }
@@ -274,7 +274,7 @@ internal object TmdbBrowse {
         }
         // 当某分类在当前单一语言下条目较少（如西部片在中文/泰文下不足一页）时，自动衔接全球同类型分页数据
         val globalPage = TmdbListFeed.listPaged("/3/discover/movie", "movie", page, globalExtra)
-        val combined = (regionPage.items + globalPage.items).distinctBy { "${it.mediaType}:${it.tmdbId}" }
+        val combined = (regionPage.items + globalPage.items).distinctBy { it.key }
         return TmdbPageResult(combined, globalPage.hasMore)
     }
 }

@@ -172,7 +172,7 @@ fun TmdbSectionScreen(
                     runCatching { TmdbRepository.fetchGenrePage(genreId, selectedSort, page = 2) }.getOrNull()
                 } else null
                 items = (page1?.items.orEmpty() + page2?.items.orEmpty())
-                    .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+                    .distinctBy { it.key }
                 currentPage = if (page2 != null) 2 else 1
                 hasMore = (page2 ?: page1)?.hasMore ?: false
             }
@@ -184,7 +184,7 @@ fun TmdbSectionScreen(
                     runCatching { TmdbRepository.fetchSectionPage(sectionKey, selectedRegion, page = 2) }.getOrNull()
                 } else null
                 items = (page1?.items.orEmpty() + page2?.items.orEmpty())
-                    .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+                    .distinctBy { it.key }
                 currentPage = if (page2 != null) 2 else 1
                 hasMore = (page2 ?: page1)?.hasMore ?: false
             }
@@ -229,7 +229,7 @@ fun TmdbSectionScreen(
                         if (res == null || res.items.isEmpty()) {
                             hasMore = false
                         } else {
-                            items = (items + res.items).distinctBy { "${it.mediaType}:${it.tmdbId}" }
+                            items = (items + res.items).distinctBy { it.key }
                             currentPage = nextPage
                             hasMore = res.hasMore
                         }
@@ -241,7 +241,7 @@ fun TmdbSectionScreen(
                         if (res == null || res.items.isEmpty()) {
                             hasMore = false
                         } else {
-                            items = (items + res.items).distinctBy { "${it.mediaType}:${it.tmdbId}" }
+                            items = (items + res.items).distinctBy { it.key }
                             currentPage = nextPage
                             hasMore = res.hasMore
                         }
@@ -382,7 +382,7 @@ fun TmdbSectionScreen(
                     ) {
                         items(
                             count = items.size,
-                            key = { index -> "${items[index].mediaType}:${items[index].tmdbId}:$index" }
+                            key = { index -> "${items[index].key}:$index" }
                         ) { index ->
                             SectionGridTile(
                                 entry = items[index],
@@ -608,7 +608,7 @@ private fun SectionGridTile(
             PosterImage(
                 url = entry.posterUrl,
                 title = entry.title,
-                seed = "${entry.mediaType}:${entry.tmdbId}",
+                seed = entry.key,
                 modifier = Modifier.fillMaxSize()
             )
         }

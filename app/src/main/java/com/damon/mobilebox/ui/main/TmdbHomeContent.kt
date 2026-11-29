@@ -173,10 +173,10 @@ private fun heroFallback(hot: List<TmdbMeta>): List<TmdbMeta> =
  */
 private fun List<TmdbMeta>.keepLogos(old: List<TmdbMeta>): List<TmdbMeta> {
     if (old.isEmpty() || isEmpty()) return this
-    val byId = old.associateBy { "${it.mediaType}:${it.tmdbId}" }
+    val byId = old.associateBy { it.key }
     return map { meta ->
         if (meta.logoUrl.isNotBlank()) return@map meta
-        val prev = byId["${meta.mediaType}:${meta.tmdbId}"] ?: return@map meta
+        val prev = byId[meta.key] ?: return@map meta
         if (prev.logoUrl.isBlank()) meta
         else meta.copy(logoUrl = prev.logoUrl, logoAspect = prev.logoAspect)
     }
@@ -731,7 +731,7 @@ fun TmdbHomeContent(
                             hotTvItems +
                             popularMovieItems)
                             .filter { it.posterUrl.isNotBlank() }
-                            .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+                            .distinctBy { it.key }
                     }
                     if (allHomePool.isNotEmpty()) {
                         GenreBrowseRowSection(
@@ -899,7 +899,7 @@ private fun HomeRowSection(
         ) {
             items(
                 count = row.items.size,
-                key = { index -> "${row.items[index].mediaType}:${row.items[index].tmdbId}" },
+                key = { index -> row.items[index].key },
                 contentType = { "poster_tile" }
             ) { index ->
                 PosterTile(
@@ -941,7 +941,7 @@ private fun PosterTile(
             PosterImage(
                 url = entry.posterUrl,
                 title = entry.title,
-                seed = "${entry.mediaType}:${entry.tmdbId}",
+                seed = entry.key,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1020,7 +1020,7 @@ private fun WeeklyTrendRowSection(
         ) {
             items(
                 count = items.size,
-                key = { index -> "trend:${items[index].mediaType}:${items[index].tmdbId}:$index" },
+                key = { index -> "trend:${items[index].key}:$index" },
                 contentType = { "weekly_trend_card" }
             ) { index ->
                 val entry = items[index]
@@ -1042,7 +1042,7 @@ private fun WeeklyTrendRowSection(
                         PosterImage(
                             url = entry.backdropUrl.ifBlank { entry.posterUrl },
                             title = entry.title,
-                            seed = "trend:${entry.mediaType}:${entry.tmdbId}",
+                            seed = "trend:${entry.key}",
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1205,7 +1205,7 @@ private fun TopicCollectionCard(
         ) {
             items(
                 count = subItems.size,
-                key = { idx -> "topic-sub:${spec.key}:${subItems[idx].mediaType}:${subItems[idx].tmdbId}:$idx" }
+                key = { idx -> "topic-sub:${spec.key}:${subItems[idx].key}:$idx" }
             ) { idx ->
                 val item = subItems[idx]
                 Column(
@@ -1226,7 +1226,7 @@ private fun TopicCollectionCard(
                         PosterImage(
                             url = item.backdropUrl.ifBlank { item.posterUrl },
                             title = item.title,
-                            seed = "topic-sub:${item.mediaType}:${item.tmdbId}",
+                            seed = "topic-sub:${item.key}",
                             modifier = Modifier.fillMaxSize()
                         )
                     }
