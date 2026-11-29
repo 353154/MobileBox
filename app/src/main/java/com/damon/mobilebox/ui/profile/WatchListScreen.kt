@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,8 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,7 +37,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Surface
 import com.damon.mobilebox.ui.components.bouncyClickable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,9 +68,12 @@ import com.damon.mobilebox.data.watch.FavoriteItem
 import com.damon.mobilebox.core.format.TimeFormat
 import com.damon.mobilebox.data.watch.WatchRecord
 import com.damon.mobilebox.data.watch.WatchStore
+import com.damon.mobilebox.ui.components.GlassTopBar
+import com.damon.mobilebox.ui.components.groupedPageBackground
 import com.damon.mobilebox.ui.components.ModernToastMessage
 import com.damon.mobilebox.ui.components.PosterImage
 import com.damon.mobilebox.ui.components.StandardDialog
+import com.damon.mobilebox.ui.components.statusBarTopPadding
 import com.damon.mobilebox.core.model.VideoDetailData
 import com.damon.mobilebox.ui.theme.MotionTokens
 import com.damon.mobilebox.ui.theme.MutedInkColor
@@ -83,7 +81,6 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import com.damon.mobilebox.ui.theme.LightGroupedPageBackground
 
 /** 「我的」页三个入口共用一个列表页，靠这个枚举区分数据源与标题。 */
 enum class WatchListType(val title: String) {
@@ -307,11 +304,8 @@ fun WatchListScreen(
         }
     }
 
-    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val pageBackgroundColor =
-        if (isLight) LightGroupedPageBackground else MaterialTheme.colorScheme.background
-
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val pageBackgroundColor = groupedPageBackground()
+    val statusBarTop = statusBarTopPadding()
 
     Box(
         modifier = Modifier
@@ -392,70 +386,37 @@ fun WatchListScreen(
         }
 
         // 顶部悬浮毛玻璃标题栏：全屏沉浸，列表在下方滑动透穿
-        Surface(
-            color = pageBackgroundColor.copy(alpha = 0.94f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = statusBarTop)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
-                            tint = MaterialTheme.colorScheme.onSurface
+        GlassTopBar(
+            title = type.title,
+            onBack = onBack,
+            modifier = Modifier.align(Alignment.TopCenter),
+            actions = {
+                Spacer(modifier = Modifier.weight(1f))
+                // 统计文本属于次级客观信息，使用低调中性灰 (#8E8E93)，与右侧高危「清空」操作明确拉开视觉区分
+                Text(
+                    text = "共 ${rows.size} 条",
+                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = MutedInkColor,
+                    fontWeight = FontWeight.Normal
+                )
+                if (rows.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    TextButton(
+                        onClick = { confirmClear = true },
+                        modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp)
+                    ) {
+                        Text(
+                            text = "清空",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = type.title,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    // 统计文本属于次级客观信息，使用低调中性灰 (#8E8E93)，与右侧高危「清空」操作明确拉开视觉区分
-                    Text(
-                        text = "共 ${rows.size} 条",
-                        fontSize = 12.sp,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = MutedInkColor,
-                        fontWeight = FontWeight.Normal
-                    )
-                    if (rows.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        TextButton(
-                            onClick = { confirmClear = true },
-                            modifier = Modifier.height(36.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp)
-                        ) {
-                            Text(
-                                text = "清空",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(0.5.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                )
             }
-        }
+        )
 
         AnimatedVisibility(
             visible = toastMessage != null,

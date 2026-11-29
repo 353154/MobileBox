@@ -504,7 +504,8 @@ D-8（B27）、D-12（B29）、T-1（B27 + B34 + B36）。
 | B57 | `343dae8` | 设置类分组卡的外观收成 `SectionCard`（7 处 → 1 处定义） |
 | B58 | `fed6ec1` | TMDB Key 弹窗三处装配收成 `TmdbKeyDialogs`，删掉纯转发的 `hasBuiltInKey`；新增 R22 |
 | B59 | `4149367` | 17sp Bold 的标题 11 处收成 `AppTypography.title()`，新增 R23；D-13 的第二半核完定为「不改」 |
-| B60 | 本批 | toast 浮层的 9 个动画参数两份逐字相同，收成 `ToastHost`；观影列表那份手感不同，记为 D-27 |
+| B60 | `222b44a` | toast 浮层的 9 个动画参数两份逐字相同，收成 `ToastHost`；观影列表那份手感不同，记为 D-27 |
+| B61 | 本批 | 设置页与观影列表的沉浸式顶栏逐字相同，收成 `GlassTopBar`，连带收掉页面底色与状态栏留白两段判断 |
 
 ### 记账订正
 
@@ -1235,6 +1236,46 @@ ToastHost(
 主壳 toast 落在 76dp 处，被 `Dialog` 的独立窗口盖住（在 TVBox 弹窗里点站点那次就是被挡）；
 直播页下拉刷新的「已为您刷新最新电视直播列表」在 1.6 秒与 3 秒两次截图里都已消失。
 动画参数是逐字搬移、承载它的 composable 换了但参数没动，所以没有拿这次观察当结论。
+
+## B61 · 分组页的沉浸式顶栏收成一份
+
+重复块扫描给出的另一组：`WatchListScreen` 与 `SettingsScreen` 的顶部悬浮栏。两者**逐字相同**——
+`Surface(pageBackgroundColor.copy(alpha = 0.94f))` → `Column(padding(top = statusBarTop))`
+→ `Row(start 4 / end 16 / top 6 / bottom 10)` → 返回钮 + 标题 + 0.5dp 分隔线。只有两点不同：
+
+- 右侧内容：设置页没有；观影列表有「共 N 条」与红色「清空」
+- 返回钮：设置页可无（作为主壳 tab 内容时），观影列表必有；无的时候原本留 16dp 左缩进
+
+这两点提成参数（`actions` 槽与可空的 `onBack`），收成 `ui/components/GroupedPage.kt` 里的 `GlassTopBar`。
+位置仍由调用方给 `Modifier.align(TopCenter)`，与 `ToastHost`、`SectionCard` 是同一条边界。
+
+顺手收掉另两段同样重复的判断：
+
+```kotlin
+// 原先两页各写三行
+val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+val pageBackgroundColor = if (isLight) LightGroupedPageBackground else MaterialTheme.colorScheme.background
+val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+```
+
+`LightGroupedPageBackground` 早就是令牌，但「什么时候用它」这个判断一直是两份。判据是 **`surface` 的亮度**
+而不是 `isSystemInDarkTheme()`：用户可以把应用主题强制成浅色或深色，系统深浅与当前配色并不一致，
+按系统判断会在「强制浅色的深色系统」上给错底色。
+
+`statusBarTopPadding()` 本身只有一行，收它的理由不是省行数，是**将来换 insets API 只改一处**
+（`WindowInsets.statusBars.asPaddingValues().calculateTopPadding()` 这串在三处出现过）。
+
+**不加 R 规则。** 试着锚 `0.94f`：它还被 `NavGlyphIcon` 的描边（`baseStroke * 0.94f`）用着，一立就误报；
+要拦「又手写一个顶栏」得写跨十几行的正则，格式化一改就失效。这与 B57、B60 是同一条结论：
+能立住的规则锚定的是唯一标识符或唯一常量，不是一段结构。
+
+验证：`verifyArchitecture` 20 条通过；159 个 JVM 用例全绿；`:app:assembleDebug` 通过。
+真机装新包后看过两页：设置页顶栏（无返回钮、16dp 左缩进、标题与分隔线位置未变），
+观影列表顶栏（返回箭头 + 「观看历史」+ 「共 2 条」+ 红色「清空」+ 分隔线，浅色底也对）。
+顺带删掉两文件里因此变孤儿的 import（`WindowInsets`、`asPaddingValues`、`statusBars`、
+`statusBarsPadding`、`Surface`、`LightGroupedPageBackground`）。
+
+代码 +164 / −119：新文件 122 行（KDoc 占一半），两处调用各少约 40 行。
 
 ## 本轮收尾 · B41–B60 已推送
 

@@ -43,18 +43,20 @@ import com.damon.mobilebox.data.tvbox.TvBoxRepository
 import com.damon.mobilebox.data.tvbox.TvBoxSite
 import com.damon.mobilebox.data.watch.WebDavConfig
 import com.damon.mobilebox.ui.components.ColorPickerDialog
+import com.damon.mobilebox.ui.components.GlassTopBar
+import com.damon.mobilebox.ui.components.groupedPageBackground
 import com.damon.mobilebox.ui.components.SectionCard
 import com.damon.mobilebox.ui.components.CupertinoSwitch
 import com.damon.mobilebox.ui.components.HapticHelper
 import com.damon.mobilebox.ui.components.HapticStrength
 import com.damon.mobilebox.ui.components.StandardDialog
 import com.damon.mobilebox.ui.components.WebDavSyncDialog
+import com.damon.mobilebox.ui.components.statusBarTopPadding
 import com.damon.mobilebox.ui.theme.MotionTokens
 import com.damon.mobilebox.ui.theme.ThemeColorMode
 import com.damon.mobilebox.ui.theme.ThemeManager
 import com.damon.mobilebox.ui.theme.ThemePreference
 import kotlinx.coroutines.launch
-import com.damon.mobilebox.ui.theme.LightGroupedPageBackground
 
 /*
  * 设置页本体（A-3 / B33）：从 `AnimatedMainScreen` 里搬出来。
@@ -95,8 +97,7 @@ fun ModernSettingsScreen(
 
     val view = LocalView.current
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val pageBackgroundColor =
-        if (isLight) LightGroupedPageBackground else MaterialTheme.colorScheme.background
+    val pageBackgroundColor = groupedPageBackground()
 
     DisposableEffect(isLight) {
         val window = (view.context as? Activity)?.window
@@ -108,7 +109,7 @@ fun ModernSettingsScreen(
         }
     }
 
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarTop = statusBarTopPadding()
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -486,50 +487,11 @@ fun ModernSettingsScreen(
         }
 
         // 顶部悬浮毛玻璃标题栏：全屏沉浸，设置列表在下方滑动透穿，状态栏区域受到良好保护
-        Surface(
-            color = pageBackgroundColor.copy(alpha = 0.94f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = statusBarTop)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "返回",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                    } else {
-                        Spacer(modifier = Modifier.width(16.dp))
-                    }
-                    Text(
-                        text = "设置",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(0.5.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                )
-            }
-        }
+        GlassTopBar(
+            title = "设置",
+            onBack = onBack,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 
     // 触觉反馈强度选择对话框（支持即时试震体验）
