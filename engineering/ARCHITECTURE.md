@@ -35,7 +35,7 @@ TMDB 和播放器从 `data/settings` 读取地区、密钥和播放开关。`Mob
 | TVBox 片单与订阅 EPG | `TvBoxRepository` / `TvBoxParser` | 仓库缓存按站点/分类；频道 EPG 按日期与频道去重，源站失败按既有兜底流程处理 |
 | 分类行快照 | `TvBoxRepository.categoryRows` | 进程级、按站点及分类、30 分钟；分类页同步读首帧并写入请求结果，刷新只清站点桶，清订阅全清；旧分类片单 flow 已删除 |
 | 全局节目单 | `EpgGlobalSource` | 独立 XMLTV 来源、按天磁盘缓存与进程内缓存；`EpgPrograms` 负责匹配频道和查当前/下一档 |
-| TMDB 目录、人物与片目资料 | `TmdbRepository`（门面）/ `TmdbCache` | 各 API 域进程缓存，匹配正/负缓存落本地文件。首页完整快照由 `TmdbHomeContent` 经 `HomeCache` 持久化；两者命中与失效语义不同。包内按职责分工（B38）：`TmdbTransport` 发请求与熔断、`TmdbRegionParams` 做设置↔参数换算、`TmdbMetaIndex` 持唯一一份 LRU、`TmdbListFeed` 解析列表、`TmdbHomeRows`/`TmdbBrowse`/`TmdbSearch`/`TmdbPeople`/`TmdbDetailMeta`/`TmdbDetailExtras`/`TmdbLogos` 各自负责一类业务动作；门面只做委托，调用方不感知拆分 |
+| TMDB 目录、人物与片目资料 | `TmdbRepository`（门面）/ `TmdbCache` | 各 API 域进程缓存，匹配正/负缓存落本地文件。首页完整快照由 `TmdbHomeContent` 经 `HomeCache` 持久化；两者命中与失效语义不同。包内按职责分工（B38）：`TmdbTransport` 发请求与熔断、`TmdbRegionParams` 做设置↔参数换算、`TmdbMetaIndex` 持唯一一份 LRU、`TmdbMetaMapping` 是列表项→卡片模型的唯一构造点、`TmdbMemoryCache` 管有 TTL 缓存的过期与上限（ADR 0008）、`TmdbListFeed` 解析列表、`TmdbHomeRows`/`TmdbBrowse`/`TmdbSearch`/`TmdbPeople`/`TmdbDetailMeta`/`TmdbDetailExtras`/`TmdbLogos` 各自负责一类业务动作；门面只做委托，调用方不感知拆分 |
 | 收藏、历史、续播与详情快照 | `WatchStore` | `watch_prefs`；详情与播放器写入播放事实，我的/观影列表读取，WebDAV 通过 Store 导入。JSON 键与字段是升级兼容契约 |
 | WebDAV 设置与同步结果 | `WebDavConfig` / `WebDavSync` | `webdav_prefs`、手动 GET/PUT/MKCOL、`backup.json`；保留现有合并与删除语义，不把配置混入备份 |
 | 最近搜索与会话恢复 | `SearchHistoryStore` / `SearchMemory` | 最近关键词落 `search_prefs`；搜索态和结果留进程内，搜索页各自持有组合期间的局部状态 |
