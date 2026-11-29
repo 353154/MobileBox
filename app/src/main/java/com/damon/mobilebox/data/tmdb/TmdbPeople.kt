@@ -1,6 +1,5 @@
 package com.damon.mobilebox.data.tmdb
 
-import android.os.SystemClock
 import com.google.gson.Gson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -17,8 +16,9 @@ internal object TmdbPeople {
 
     private val gson = Gson()
 
+    /** key 是地区，域只有九个；上限留一倍余量，够放「切换地区前的旧快照」。 */
     private val popularPeopleByRegion =
-        java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<TmdbPerson>>>()
+        TmdbMemoryCache<List<TmdbPerson>>(TmdbListFeed.ROW_TTL_MS, 16)
 
     /**
      * 首页「热门人物」模块与热门人物展开页：
@@ -29,12 +29,8 @@ internal object TmdbPeople {
         val regionKey = TmdbRegionParams.current().name
         val targetCount = pages * 20
         if (!force) {
-            popularPeopleByRegion[regionKey]?.let { (at, cached) ->
-                if (cached.size >= (if (pages > 1) 20 else 10) &&
-                    SystemClock.elapsedRealtime() - at < TmdbListFeed.ROW_TTL_MS
-                ) {
-                    return cached.take(targetCount)
-                }
+            popularPeopleByRegion.get(regionKey)?.let { cached ->
+                if (cached.size >= (if (pages > 1) 20 else 10)) return cached.take(targetCount)
             }
         }
 
@@ -120,10 +116,10 @@ internal object TmdbPeople {
 
         val distinct = collected.distinctBy { it.personId }
         if (distinct.isNotEmpty()) {
-            popularPeopleByRegion[regionKey] = SystemClock.elapsedRealtime() to distinct
+            popularPeopleByRegion.put(regionKey, distinct)
             return distinct.take(targetCount)
         }
-        return popularPeopleByRegion[regionKey]?.second.orEmpty().take(targetCount)
+        return popularPeopleByRegion.getLastKnown(regionKey).orEmpty().take(targetCount)
     }
 
     /**
@@ -162,15 +158,25 @@ internal object TmdbPeople {
     // ---------------- 演员作品年表 ----------------
 
     private const val PERSON_TTL_MS = 6L * 60 * 60 * 1000
-    /** 年表上限： prolific 演员的 combined_credits 动辄两三白条，整页滚不完也没意义。 */
+    /** 年表上限： prolific 演员的 combined_credits 动辄两三百条，整页滚不完也没意义。 */
     private const val PERSON_WORK_LIMIT = 60
 
-    private class PersonEntry(val at: Long, val profile: TmdbPersonProfile)
+    /**
+     * 年表缓存上限：一条带 60 部作品，比首页行那种「十几张海报卡」重得多，
+     * 所以上限按「一次会话认真翻过的人数」取，不跟其它缓存对齐。
+     */
+    private const val MAX_PEOPLE = 32
 
     /** 进程内缓存。详情页点击时已经查过一次，时间轴页命中即首帧有数据。 */
-    private val personCache = java.util.concurrent.ConcurrentHashMap<String, PersonEntry>()
+    private val personCache = TmdbMemoryCache<TmdbPersonProfile>(PERSON_TTL_MS, MAX_PEOPLE)
 
-    /** 姓名 → personId：订阅源文本没有 id，按姓名搜过一次就别再搜。 */
+    /**
+     * 姓名 → personId：订阅源文本没有 id，按姓名搜过一次就别再搜。
+     *
+     * 这份**故意不进 [TmdbMemoryCache]**：值是 20 字节的 Int，没有过期一说
+     * （TMDB 的 personId 不会变），一万个演员也就几百 KB。给它加 TTL 只会让「搜过的名字
+     * 再搜一次」，加上限则会在老片重看时白白多打一次搜索——两头都是负收益。
+     */
     private val personNameIndex = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     /**
@@ -184,9 +190,7 @@ internal object TmdbPeople {
         val cleanName = name.trim()
         if (personId <= 0 && cleanName.isEmpty()) return null
         val key = if (personId > 0) "id:$personId" else "name:$cleanName"
-        personCache[key]?.let {
-            if (SystemClock.elapsedRealtime() - it.at < PERSON_TTL_MS) return it.profile
-        }
+        personCache.get(key)?.let { return it }
 
         val resolvedId = if (personId > 0) personId
         else personNameIndex[cleanName] ?: searchPerson(cleanName)
@@ -217,14 +221,17 @@ internal object TmdbPeople {
             instagramId = detail.externalIds?.instagramId?.trim().orEmpty(),
             works = works
         )
-        personCache[key] = PersonEntry(SystemClock.elapsedRealtime(), profile)
+        personCache.put(key, profile)
         android.util.Log.d("MB-TMDB", "person ${profile.name} -> ${works.size} works")
         return profile
     }
 
-    /** 时间轴页直达时先看缓存（详情点击那次已经填好了）。 */
+    /**
+     * 时间轴页直达时先看缓存（详情点击那次已经填好了）。
+     * 这里刻意不看 TTL：直达时宁可先画一份稍旧的头像墙，也不要白屏等一次网络。
+     */
     fun peekPerson(personId: Int): TmdbPersonProfile? =
-        personCache["id:$personId"]?.profile
+        personCache.getLastKnown("id:$personId")
 
     /**
      * 按姓名找人：同名时优先「姓名完全一致 → 表演部门 → 热度」，避免搜出一个同名幕后。
