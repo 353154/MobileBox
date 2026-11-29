@@ -1,11 +1,48 @@
 # MobileBox 交接与开发维护文档
 
+## 新机器怎么用这份文档（先看这里）
+
+本节由 `353154/mobilebox-handover` 仓库维护，该仓库与本工程 clone 在同一父目录下。
+
+1. **拿凭据**：`mobilebox-handover` 仓库根目录的 `secrets/local.properties` 里有可直接使用的
+   `TMDB_TOKEN` 与 `DEFAULT_SUB_URL`，复制到本工程根目录的 `local.properties` 即可；
+   或直接运行该仓库的 `tools/bootstrap.sh`，它会自动完成并补上本机 `sdk.dir`。
+   clone 私有仓库与推送所用的 GitHub PAT 在同目录的 `secrets/github-token`。
+2. **配环境**：依赖清单、构建、装机命令与常见报错见该仓库的 `QUICKSTART.md`。
+3. **自检**：该仓库的 `tools/doctor.sh` 只读检查目录布局、相对路径、凭据与订阅源连通性。
+
+### 文档同步规范（强制）
+
+本文件与 `CHANGELOG.md` 在 MobileBox 仓库和 `mobilebox-handover` 仓库各存一份，是**镜像关系**。
+任何一边改了，另一边必须立刻跟上并推送到 GitHub —— 否则新机器 clone 到的是旧版本，比没有文档更误导。
+
+**改完文档必须做的事**（在 `mobilebox-handover` 仓库根目录执行）：
+
+```bash
+./tools/sync.sh --push
+```
+
+它从同级的 `MobileBox` 仓库复制 `HANDOVER.md`、`CHANGELOG.md` 与 `docs/` 下四个文档，
+自动把家目录绝对路径（`/Users/…`）改写成相对路径，检查残留，然后提交并推送。
+
+| 改了什么 | 要做什么 |
+|---|---|
+| `HANDOVER.md`、`CHANGELOG.md`、`docs/*.md` | 在 `mobilebox-handover` 里跑 `./tools/sync.sh --push` |
+| `mobilebox-handover` 的 README / QUICKSTART / secrets / tools | `git add -A && git commit && git push` |
+
+**不要手工复制文件**——手工复制必然漏掉路径改写，换台机器后全是指向原机器家目录的死链。
+
+> `docs/` 下四个文档只存在于 `mobilebox-handover` 仓库（MobileBox 的 `.gitignore` 忽略了 `/docs/`）。
+> 本文件里的路径引用统一写成 `../../MobileBox/...`，前提是两个仓库 clone 在同一父目录。
+
+---
+
 > **文档版本**：v3.46（11-29 架构治理轮：41 个批次 B1–B40 已**合入 `main` 并推送到 origin**，`6892f98..3d067e2`。11-09 19:53 那轮「已提交代码全部验收通过」的结论适用于 `main` 上的代码；**本轮新增代码尚未经用户真机验收**，只有构建闸门与测试网背书。P2 批次2 弹幕/浮窗、批次3 DLNA/双核仍未开工。本轮变化见**第十三章**）
 > **更新时间**：2026-11-29
 > **分支**：`main`（治理在隔离 worktree `~/Documents/MobileBox/.claude/worktrees/arch-governance` 的分支 `worktree-arch-governance` 上完成，收尾时快进合入）｜ **远端**：`https://github.com/353154/MobileBox.git`（私有仓库 Private）
 > **当前规模**：97 个 Kotlin 主源码文件（约 29.3k 行）；17 个 JVM 测试类 + 4 个仪器化测试类
 > **本轮验证绿线**：127 个 JVM 用例、21 个真机仪器化用例、13 条架构规则（`verifyArchitecture`）、Debug 与 Release Kotlin 编译全通过
-> **安全声明**：GitHub 远端仓库代码纯净无任何内置配置/私有Token，凭据仅在本地 `local.properties` 自用注入或在 App 内由用户自行配置。
+> **安全声明**：MobileBox 远端仓库代码纯净无任何内置配置/私有 Token，凭据仅在本地 `local.properties` 自用注入或在 App 内由用户自行配置。跨机取用的凭据副本存放于 mobilebox-handover 私有仓库的 `secrets/` 下（见本文档开头的上手说明）。
 > **真机验证**：`CPH2723`（Android 17 / arm64-v8a，设备号 `3B1F67EA9BBUHK76`）
 
 本文档面向「接手继续开发的人或 Agent」。

@@ -29,3 +29,8 @@ local.properties
 
 # wrangler CLI 本地缓存（部署产物，不入库）
 .wrangler/
+
+# 本地临时文件
+# 本地 worktree，不入库
+.claude/
+local.properties.bak*
